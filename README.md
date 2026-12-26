@@ -85,7 +85,8 @@ Copy `.env.example` to `.env` and fill it in.
 | `REDIRECT_URI` | yes | Oura OAuth redirect, `<BASE_URL>/auth/callback`. |
 | `MCP_CLIENT_ID` | yes | Client ID you enter in Claude's connector form (any string). |
 | `MCP_CLIENT_SECRET` | yes | Client secret you enter in Claude. Generate with `openssl rand -hex 32`. |
-| `MCP_REDIRECT_URI` | no | Claude's OAuth callback. Default `https://claude.ai/api/mcp/auth_callback`. |
+| `MCP_REDIRECT_URI` | no | A connector OAuth callback. The allowed set is the union of this and `MCP_REDIRECT_URIS`; the default `https://claude.ai/api/mcp/auth_callback` applies only when neither is set. |
+| `MCP_REDIRECT_URIS` | no | Comma-separated extra connector callbacks, for example `https://client.example.com/callback`. Entries are trimmed, empty entries ignored, matched exactly (no wildcards or prefixes). `https` only, except `http` for `localhost` and `127.0.0.1`; no fragment or userinfo. An invalid entry stops startup. |
 | `SUPABASE_URL` | yes | Supabase project URL. |
 | `SUPABASE_KEY` | yes | Supabase secret key (`sb_secret_...`) or the legacy `service_role` key. Server-side only; never the anon or publishable key. Rotate it if exposed. |
 | `PORT` | no | Host port for `docker compose` only. Default `8000`. |
@@ -139,7 +140,17 @@ In Claude, add a custom connector:
 - Remote MCP server URL: your `BASE_URL`
 - OAuth Client ID: your `MCP_CLIENT_ID`
 - OAuth Client Secret: your `MCP_CLIENT_SECRET`
-- Leave the callback at its default.
+- Leave the callback at its default (`https://claude.ai/api/mcp/auth_callback`).
+
+To run a second connector client alongside it, list that client's callback in
+`MCP_REDIRECT_URIS` (for example `https://client.example.com/callback`). Both
+clients enter the same client ID and secret. Under `docker compose`,
+`MCP_REDIRECT_URI` defaults to the Claude callback, so it stays allowed next to
+the extra entries.
+
+Why: sharing one pre-registered client across several connectors was a
+deliberate choice. The exact-match list keeps open-redirect risk closed: a
+`redirect_uri` that is not listed is never redirected to.
 
 ## First run
 
@@ -215,5 +226,10 @@ smoke check (401 challenge, tool list, code and refresh flow).
   secret ensures only the owner can start a link that replaces the stored Oura
   tokens. Pending states are in memory, so a restart during linking just means
   starting again. Serve the server over HTTPS (the cookie is Secure).
+- Clients that share one client ID and secret cannot be revoked independently.
+  Revoking one means rotating the shared secret, which signs out both. Removing
+  a callback from `MCP_REDIRECT_URIS` only stops new authorisations; existing
+  refresh tokens stay valid until rotation or expiry, because tokens are bound to
+  the client, not to the callback.
 - Connector access and refresh tokens are stored only as SHA-256 hashes and
   survive restarts; see "Connector tokens and persistence".
