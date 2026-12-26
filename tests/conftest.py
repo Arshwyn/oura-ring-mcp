@@ -15,6 +15,7 @@ os.environ.update({
     "MCP_CLIENT_ID": "test-client",
     "MCP_CLIENT_SECRET": "test-secret",
     "MCP_REDIRECT_URI": "https://claude.example.test/callback",
+    "MCP_REDIRECT_URIS": " https://second.example.test/callback , ,",
     "SUPABASE_URL": "https://project.example.test",
     "SUPABASE_KEY": "test-key",
 })
