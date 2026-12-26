@@ -18,6 +18,7 @@ from supabase import create_client, Client
 from datetime import datetime, timezone
 from connector_tokens import ConnectorTokenStore
 from auth_link import COOKIE_NAME, STATE_TTL_SECONDS, WRONG_SECRET_DELAY_SECONDS, LinkStateStore, secret_matches
+from redirect_uris import parse_mcp_redirect_uris
 from oauth_token import NO_STORE_HEADERS, client_authenticated, handle_refresh_grant, token_response
 
 # --- CONFIGURATION ---
@@ -55,9 +56,12 @@ BASE_URL = os.getenv("BASE_URL")
 # access credential -- see /oauth/register.
 MCP_CLIENT_ID = os.getenv("MCP_CLIENT_ID")
 MCP_CLIENT_SECRET = os.getenv("MCP_CLIENT_SECRET")
-# Claude's OAuth callback is a fixed, documented URL (not deployment-
-# specific like BASE_URL), so a default here is appropriate.
-MCP_REDIRECT_URI = os.getenv("MCP_REDIRECT_URI", "https://claude.ai/api/mcp/auth_callback")
+# Allowed connector callbacks: MCP_REDIRECT_URI plus the comma-separated
+# MCP_REDIRECT_URIS. Claude's callback is a fixed, documented URL, so it is the
+# default only when neither variable is set. Invalid entries stop startup.
+MCP_REDIRECT_URIS_ALLOWED = parse_mcp_redirect_uris(
+    os.getenv("MCP_REDIRECT_URI"), os.getenv("MCP_REDIRECT_URIS")
+)
 
 AUTH_CODE_TTL_SECONDS = 5 * 60
 
@@ -431,13 +435,13 @@ async def oauth_authorize(request: Request):
         print(f"/oauth/authorize rejected: unknown client_id={client_id}")
         return JSONResponse({"error": "invalid_client"}, status_code=400)
 
-    if not redirect_uri or redirect_uri != MCP_REDIRECT_URI:
+    if not redirect_uri or redirect_uri not in MCP_REDIRECT_URIS_ALLOWED:
         # client_id isn't secret, so a mismatch here is expected during
         # initial setup (or from a scanner) -- log it, but never redirect
-        # to a redirect_uri that isn't the one pre-configured above.
+        # to a redirect_uri that isn't in the pre-configured set above.
         print(f"/oauth/authorize rejected: redirect_uri mismatch, received={redirect_uri}")
         return JSONResponse(
-            {"error": "invalid_request", "error_description": "redirect_uri does not match the configured value"},
+            {"error": "invalid_request", "error_description": "redirect_uri does not match a configured value"},
             status_code=400,
         )
 
