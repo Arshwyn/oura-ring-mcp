@@ -256,7 +256,8 @@ uv run --group dev pytest
 The tests cover the token store, the token endpoint, a no-network app smoke
 check (401 challenge, tool list, code and refresh flow) and the stateless
 transport (restart, tool calls without a session, auth on every request),
-including recovery after a failed token read.
+including recovery after a failed token read, the read timeout, the per-client
+limits, body size caps and what reaches logs and tool errors.
 
 ## Security notes
 
