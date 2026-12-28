@@ -196,7 +196,8 @@ Only SHA-256 hashes of access and refresh tokens are stored, in the
 `oura_connector_tokens` row of the existing `auth_store` table, so restarts and
 redeploys keep sessions. Raw tokens are never stored or logged. The state is
 read at startup; token checks use memory. Authorization codes stay in memory (5
-minutes).
+minutes); expired ones are dropped, at most 1000 are kept pending (oldest first
+out) and a `code_challenge` over 128 characters is rejected.
 
 If the read fails, the server logs a warning and retries at most once every 10
 seconds, when a token is checked, refreshed or issued. Until a read succeeds
