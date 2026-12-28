@@ -245,7 +245,7 @@ including recovery after a failed token read.
   tokens lapse within an hour.
 - `/auth/login` shows a form and only starts the Oura link when the posted
   `MCP_CLIENT_SECRET` matches (constant-time comparison, short delay on a wrong
-  value, the form body is never logged). It then issues a random, single-use
+  value, the form body is never logged; bodies over 8 KiB get 413). It then issues a random, single-use
   `state` valid for about 10 minutes and binds it to the browser with an
   HttpOnly, Secure, SameSite=Lax cookie. `/auth/callback` accepts the response
   only when the cookie and the `state` parameter match an unexpired, unused

@@ -353,14 +353,35 @@ NO_STORE = {
     "Referrer-Policy": "no-referrer",
 }
 
+# Far above what the one-field form needs, far below anything worth buffering.
+MAX_LOGIN_BODY_BYTES = 8 * 1024
+
+async def read_login_form(request: Request):
+    """Parse the login form, or return None once the body exceeds the cap."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_LOGIN_BODY_BYTES:
+        return None
+    body = bytearray()
+    async for chunk in request.stream():  # also bounds bodies sent without a length
+        body += chunk
+        if len(body) > MAX_LOGIN_BODY_BYTES:
+            return None
+
+    async def replay():
+        return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+    return await Request(request.scope, replay).form()
+
 @mcp.custom_route("/auth/login", methods=["GET", "POST"])
 async def login(request: Request):
     if request.method == "GET":
         return HTMLResponse(LOGIN_FORM, headers=NO_STORE)
     try:
-        form = await request.form()
+        form = await read_login_form(request)
     except Exception:
         return HTMLResponse("Invalid request.", status_code=400, headers=NO_STORE)
+    if form is None:
+        return HTMLResponse("Request too large.", status_code=413, headers=NO_STORE)
     supplied = form.get("secret")
     if not isinstance(supplied, str) or not secret_matches(supplied, MCP_CLIENT_SECRET):
         await asyncio.sleep(WRONG_SECRET_DELAY_SECONDS)
