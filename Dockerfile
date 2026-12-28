@@ -1,7 +1,7 @@
-FROM python:3.11.18-slim-trixie
+FROM python:3.11.18-slim-trixie@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d
 
 # Install uv for fast package management
-COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 /uv /bin/uv
 
 WORKDIR /app
 

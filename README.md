@@ -112,8 +112,11 @@ docker compose up --build
 ```
 
 The base image is pinned to `python:3.11.18-slim-trixie` in the `Dockerfile`, and
-the `uv` image to `ghcr.io/astral-sh/uv:0.13.6`. Bumping either is a deliberate
-edit of the corresponding line followed by a rebuild.
+the `uv` image to `ghcr.io/astral-sh/uv:0.13.6`, each by tag and `@sha256` digest.
+The digest decides what is pulled, so bumping either means editing both the tag
+and the digest, then rebuilding. Use the digest of the multi-platform index, as
+printed by `docker buildx imagetools inspect <image>:<tag>`. A pinned image gets
+no security patches until its digest is bumped.
 
 The image installs the exact dependency versions in `uv.lock`, the same ones the
 tests run against, and the build fails if the lock does not match
