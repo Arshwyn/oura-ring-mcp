@@ -75,7 +75,8 @@ without `SUPABASE_URL` and `SUPABASE_KEY`.
 
 ## Environment variables
 
-Copy `.env.example` to `.env` and fill it in.
+Copy `.env.example` to `.env` and fill it in. The server stops at startup and
+names every required variable that is missing or empty.
 
 | Variable | Required | Description |
 |----------|----------|-------------|
@@ -100,7 +101,7 @@ cp .env.example .env   # then edit
 uv venv && . .venv/bin/activate
 uv pip install -r pyproject.toml
 set -a; . ./.env; set +a
-uvicorn main:app --host 0.0.0.0 --port 8000
+uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
 ## Run with Docker
