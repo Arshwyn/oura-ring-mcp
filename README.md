@@ -290,6 +290,17 @@ limits, body size caps and what reaches logs and tool errors.
   starting again. Serve the server over HTTPS (the cookie is Secure).
 - A wrong secret at `/oauth/token` is answered after a short delay; a correct
   one is not delayed.
+- Every `/auth` response, errors and redirects included, carries `no-store`,
+  anti-framing, `nosniff` and `no-referrer` headers.
+- Clients that share one client ID and secret cannot be revoked independently.
+  Revoking one means rotating the shared secret, which signs out both. Removing
+  a callback from `MCP_REDIRECT_URIS` only stops new authorisations; existing
+  refresh tokens stay valid until rotation or expiry, because tokens are bound to
+  the client, not to the callback.
+- CORS allows any origin but not credentials (cookies). Clients send their
+  token in the `Authorization` header, which is still allowed.
+- Connector access and refresh tokens are stored only as SHA-256 hashes and
+  survive restarts; see "Connector tokens and persistence".
 
 ### Per-client limits
 
@@ -306,15 +317,3 @@ Without the setting, or for a request without the header, neither limit applies.
 Set it only to a header your proxy overwrites: anyone who can reach the server
 directly can put any address in it. Clients behind one shared address also share
 one limit, so abuse from that address can briefly block the others there.
-
-- Every `/auth` response, errors and redirects included, carries `no-store`,
-  anti-framing, `nosniff` and `no-referrer` headers.
-- Clients that share one client ID and secret cannot be revoked independently.
-  Revoking one means rotating the shared secret, which signs out both. Removing
-  a callback from `MCP_REDIRECT_URIS` only stops new authorisations; existing
-  refresh tokens stay valid until rotation or expiry, because tokens are bound to
-  the client, not to the callback.
-- CORS allows any origin but not credentials (cookies). Clients send their
-  token in the `Authorization` header, which is still allowed.
-- Connector access and refresh tokens are stored only as SHA-256 hashes and
-  survive restarts; see "Connector tokens and persistence".
