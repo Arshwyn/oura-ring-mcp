@@ -309,8 +309,9 @@ address in it (the last entry if there are several; IPv6 by /64):
 - After 3 wrong secrets within 60 seconds, counted across `/oauth/token` and
   `/auth/login`, that client alone gets 429 with `Retry-After` on both until the
   window passes. Successful requests are never counted.
-- A refresh request carrying a current refresh token is not held back by that
-  block. Its client secret is still checked, and a wrong one is counted.
+- A refresh request with a current refresh token and the right client secret is
+  not held back by that block. After 3 wrong secrets sent with one token inside
+  the window, the token no longer gets past it.
 - A client keeps at most 20 authorization codes pending; a further one drops
   only its own oldest.
 

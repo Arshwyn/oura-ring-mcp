@@ -151,9 +151,19 @@ def test_current_refresh_token_is_served_while_the_client_is_blocked(client, mai
 def test_current_refresh_token_does_not_skip_the_secret_check(client, main_module):
     current = main_module.CONNECTOR_STORE.issue("test-client")["refresh_token"]
     block(client)
-    assert token(client, NOISY, "wrong", refresh_token=current).status_code == 401
+    assert token(client, NOISY, "wrong", refresh_token=current).status_code == 429
     assert token(client, NOISY).status_code == 429
     assert token(client, NOISY, refresh_token=current).status_code == 200
+
+
+def test_wrong_secrets_with_a_current_token_are_capped(client, main_module):
+    current = main_module.CONNECTOR_STORE.issue("test-client")["refresh_token"]
+    block(client)
+    for _ in range(3):
+        assert token(client, NOISY, "wrong", refresh_token=current).status_code == 429
+    assert token(client, NOISY, refresh_token=current).status_code == 429
+    # other clients are unaffected
+    assert token(client, OTHER, refresh_token=current).status_code == 200
 
 
 def test_current_refresh_token_only_counts_for_the_refresh_grant(client, main_module):
