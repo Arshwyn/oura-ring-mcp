@@ -358,16 +358,20 @@ async def login(request: Request):
 
 @mcp.custom_route("/auth/callback", methods=["GET"])
 async def callback(request: Request) -> JSONResponse:
+    # The link state is single-use, so the cookie is expired whatever the outcome.
+    response = await _complete_link(request)
+    response.delete_cookie(COOKIE_NAME, path="/auth")
+    return response
+
+async def _complete_link(request: Request) -> JSONResponse:
     valid = LINK_STATES.consume(
         request.query_params.get("state"), request.cookies.get(COOKIE_NAME)
     )
     if not valid:
-        response = JSONResponse(
+        return JSONResponse(
             {"error": "Invalid or expired link state. Start again at /auth/login."},
             status_code=400, headers=NO_STORE,
         )
-        response.delete_cookie(COOKIE_NAME, path="/auth")
-        return response
     code = request.query_params.get("code")
     if not code:
         return JSONResponse({"error": "No code received"}, status_code=400, headers=NO_STORE)
