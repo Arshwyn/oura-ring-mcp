@@ -26,12 +26,15 @@ There are two separate OAuth layers:
 1. Create an Oura application.
 2. Register the redirect URI `<BASE_URL>/auth/callback`. It must exactly equal
    the `REDIRECT_URI` environment variable.
-3. The scopes requested are `email personal daily heartrate workout
-   tag session spo2 ring_configuration` (see `login()` in
-   `main.py`). `ring_configuration` is needed by `get_ring_configuration` and is
-   not in Oura's published scope list; your application may need it enabled. If
-   Oura refuses the authorization, stored tokens are left as they are. A link
-   made before a scope was added has to be redone at `/auth/login` to get it.
+3. The scopes requested are those in Oura's published API specification
+   (`email personal daily heartrate workout tag session spo2 heart_health`)
+   plus `ring_configuration` and `stress`, which are not published but are
+   needed for ring configuration and resilience (see `OURA_PUBLISHED_SCOPES`
+   and `OURA_UNPUBLISHED_SCOPES` in `main.py`). Your application may need them
+   enabled. If Oura refuses the request, start again at `/auth/login` and tick
+   the box to ask for the published ones only. A refused authorization leaves
+   the stored tokens as they are. A link made before a scope was added has to
+   be redone to get it.
 
 Only the OAuth flow is supported; Oura Personal Access Tokens are not.
 

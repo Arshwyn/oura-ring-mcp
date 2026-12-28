@@ -311,3 +311,19 @@ def test_link_uses_the_published_names_for_spo2_and_tags(client):
     scopes = requested_scopes(client)
     assert {"spo2", "tag"} <= scopes
     assert not {"spo2Daily", "enhanced_tag"} & scopes
+
+
+def test_link_asks_for_everything_unless_told_otherwise(client, main_module):
+    published = set(main_module.OURA_PUBLISHED_SCOPES)
+    assert "heart_health" in published
+    assert requested_scopes(client) == published | {"ring_configuration", "stress"}
+    assert requested_scopes(client, published_only="on") == published
+
+
+def test_refused_authorization_keeps_the_stored_tokens(client, exchanges, fake_db, capsys):
+    fake_db.rows["oura"] = {"access_token": "kept"}
+    _, state = start_flow(client)
+    r = client.get("/auth/callback", params={"error": "invalid_scope", "state": state})
+    assert r.status_code == 400 and "unchanged" in r.json()["error"]
+    assert exchanges == [] and fake_db.rows["oura"] == {"access_token": "kept"}
+    assert "error='invalid_scope'" in capsys.readouterr().out
