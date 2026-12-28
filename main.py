@@ -456,7 +456,9 @@ def client_key(request: Request):
     return client_network(values[-1].split(",")[-1])
 
 LOGIN_FORM = """<!doctype html>
-<html><head><meta charset="utf-8"><title>Link Oura</title></head>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Link Oura</title><style>:root { color-scheme: light dark; }</style></head>
 <body><form method="post" action="/auth/login">
 <label>Connector secret <input type="password" name="secret" autocomplete="current-password" autofocus></label>
 <button type="submit">Continue</button>
