@@ -111,3 +111,22 @@ def test_limit_lifts_after_the_window_and_the_table_is_bounded():
     for key in ("b", "c", "d"):
         limiter.record(key)
     assert len(limiter._failures) == 2
+
+
+@pytest.mark.parametrize("grant_type", ["authorization_code", "refresh_token"])
+def test_only_a_wrong_secret_waits(client, main_module, monkeypatch, grant_type):
+    delay = 123.0  # a value nothing else sleeps for
+    waited, real_sleep = [], main_module.asyncio.sleep
+
+    async def sleep(seconds, *args):
+        if seconds == delay:
+            waited.append(seconds)
+        else:
+            await real_sleep(seconds, *args)
+
+    monkeypatch.setattr(main_module, "WRONG_SECRET_DELAY_SECONDS", delay)
+    monkeypatch.setattr(main_module.asyncio, "sleep", sleep)
+    token(client, NOISY, grant_type=grant_type)
+    assert waited == []
+    token(client, NOISY, "wrong", grant_type=grant_type)
+    assert waited == [delay]
