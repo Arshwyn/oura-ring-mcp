@@ -265,6 +265,7 @@ including recovery after a failed token read.
   HttpOnly, Secure, SameSite=Lax cookie. `/auth/callback` accepts the response
   only when the cookie and the `state` parameter match an unexpired, unused
   value, and rejects anything else with a 400 before exchanging the code. A
+  pending `state` is used up as soon as it is presented, whatever the cookie. A
   failed exchange returns a generic message; the status and the error code (or
   the error type) go to the server log. Why:
   the state alone ties a callback to the browser that started it, and the
