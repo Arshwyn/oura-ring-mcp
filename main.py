@@ -198,7 +198,7 @@ async def make_oura_request(endpoint: str, params: dict = None):
                         if isinstance(e, TokenRefreshError):
                             print(f"Token {stage} failed: {type(e).__name__}, status {e.status_code}, {e.summary}")
                         else:
-                            print(f"Token {stage} failed: {type(e).__name__}: {cap_text(e)}")
+                            print(f"Token {stage} failed: {type(e).__name__}: {cap_text(e)!r}")
                         return {"error": f"Your Oura connection has expired. Please visit /auth/login to reconnect."}
                 else:
                     return {"error": "No refresh token available. Please visit /auth/login to authenticate again."}
@@ -432,21 +432,21 @@ async def oauth_authorize(request: Request):
     code_challenge_method = request.query_params.get("code_challenge_method")
 
     if client_id != MCP_CLIENT_ID:
-        print(f"/oauth/authorize rejected: unknown client_id={client_id}")
+        print(f"/oauth/authorize rejected: unknown client_id={cap_text(client_id)!r}")
         return JSONResponse({"error": "invalid_client"}, status_code=400)
 
     if not redirect_uri or redirect_uri not in MCP_REDIRECT_URIS_ALLOWED:
         # client_id isn't secret, so a mismatch here is expected during
         # initial setup (or from a scanner) -- log it, but never redirect
         # to a redirect_uri that isn't in the pre-configured set above.
-        print(f"/oauth/authorize rejected: redirect_uri mismatch, received={redirect_uri}")
+        print(f"/oauth/authorize rejected: redirect_uri mismatch, received={cap_text(redirect_uri)!r}")
         return JSONResponse(
             {"error": "invalid_request", "error_description": "redirect_uri does not match a configured value"},
             status_code=400,
         )
 
     if code_challenge and code_challenge_method != "S256":
-        print(f"/oauth/authorize rejected: unsupported code_challenge_method={code_challenge_method}")
+        print(f"/oauth/authorize rejected: unsupported code_challenge_method={cap_text(code_challenge_method)!r}")
         return JSONResponse(
             {"error": "invalid_request", "error_description": "only the S256 code_challenge_method is supported"},
             status_code=400,
@@ -508,26 +508,26 @@ async def oauth_token(request: Request):
             client_id, client_secret, form.get("refresh_token"),
         )
         if status != 200:
-            print(f"/oauth/token rejected: {reason} (refresh_token) for client_id={client_id}")
+            print(f"/oauth/token rejected: {reason} (refresh_token) for client_id={cap_text(client_id)!r}")
         return respond(body, status)
 
     if grant_type != "authorization_code":
-        print(f"/oauth/token rejected: unsupported grant_type={grant_type}")
+        print(f"/oauth/token rejected: unsupported grant_type={cap_text(grant_type)!r}")
         return respond({"error": "unsupported_grant_type"}, 400)
 
     if not client_authenticated(client_id, client_secret, MCP_CLIENT_ID, MCP_CLIENT_SECRET):
-        print(f"/oauth/token rejected: invalid_client for client_id={client_id}")
+        print(f"/oauth/token rejected: invalid_client for client_id={cap_text(client_id)!r}")
         return respond({"error": "invalid_client"}, 401)
 
     auth_code = AUTH_CODES.get(code)
     if not auth_code or auth_code["expires_at"] < time.time() or auth_code["redirect_uri"] != redirect_uri:
-        print(f"/oauth/token rejected: invalid_grant for client_id={client_id} (missing/expired/reused code or redirect_uri mismatch)")
+        print(f"/oauth/token rejected: invalid_grant for client_id={cap_text(client_id)!r} (missing/expired/reused code or redirect_uri mismatch)")
         return respond({"error": "invalid_grant"}, 400)
     del AUTH_CODES[code]
 
     if auth_code["code_challenge"]:
         if not code_verifier or not _verify_pkce(code_verifier, auth_code["code_challenge"]):
-            print(f"/oauth/token rejected: PKCE verification failed for client_id={client_id}")
+            print(f"/oauth/token rejected: PKCE verification failed for client_id={cap_text(client_id)!r}")
             return respond({"error": "invalid_grant"}, 400)
 
     # Store writes do network I/O; keep them off the event loop.
