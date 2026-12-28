@@ -156,6 +156,13 @@ class TokenRefreshError(Exception):
         self.summary = summary
         super().__init__(f"Refresh failed ({status_code}): {summary}")
 
+# RFC 6749 error codes. Anything else is provider free text and is not logged.
+OAUTH_ERROR_CODES = frozenset({
+    "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
+    "unsupported_grant_type", "unsupported_response_type", "invalid_scope",
+    "access_denied", "server_error", "temporarily_unavailable",
+})
+
 def summarize_token_error(resp):
     """Build a log-safe summary of an Oura token error response."""
     try:
@@ -164,12 +171,10 @@ def summarize_token_error(resp):
         body = None
     if not isinstance(body, dict):
         return f"body not parseable ({len(resp.text)} chars)"
-    parts = []
-    for field in ("error", "error_description"):
-        value = body.get(field)
-        if isinstance(value, str):
-            parts.append(f"{field}={cap_text(value)!r}")
-    return ", ".join(parts) if parts else "no error fields in body"
+    error = body.get("error")
+    if not isinstance(error, str):
+        return "no error fields in body"
+    return f"error={error if error in OAUTH_ERROR_CODES else '<unrecognized>'}"
 
 async def refresh_access_token(refresh_token):
     async with httpx.AsyncClient() as client:
