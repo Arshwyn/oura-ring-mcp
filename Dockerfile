@@ -6,11 +6,14 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /bin/uv
 WORKDIR /app
 
 # Copy files
-COPY pyproject.toml .
+COPY pyproject.toml uv.lock ./
 COPY main.py auth_link.py connector_tokens.py oauth_token.py redirect_uris.py ./
 
-# Install dependencies, then drop the base image's build tooling (not needed at runtime)
-RUN uv pip install --system -r pyproject.toml \
+# Install exactly the locked dependency versions (the build fails if uv.lock does not
+# match pyproject.toml), then drop the base image's build tooling (not needed at runtime)
+RUN uv export --locked --no-dev --no-emit-project -o /tmp/requirements.txt \
+    && uv pip install --system --require-hashes -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt \
     && uv pip uninstall --system setuptools wheel
 
 # Run as a fixed, non-root user (no login shell, no home directory)
