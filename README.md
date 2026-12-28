@@ -196,7 +196,8 @@ starting `Refresh token reuse detected` (client ID only, no token). A refresh
 token only works for the client it was issued to. Errors are `invalid_client`,
 `invalid_request`, `invalid_grant`, `unsupported_grant_type` and
 `temporarily_unavailable` (see below), and token
-responses are sent with `Cache-Control: no-store`. A connector that supports
+responses are sent with `Cache-Control: no-store`. Token request bodies over
+8 KiB get 413. A connector that supports
 refresh therefore stays signed in without manual reconnects.
 
 Only SHA-256 hashes of access and refresh tokens are stored, in the
