@@ -38,8 +38,13 @@ def test_second_401_is_logged_and_not_refreshed_again(main_module, monkeypatch, 
     calls = fake_oura(monkeypatch, main_module, lambda: types.SimpleNamespace(status_code=401, text="x"))
     monkeypatch.setattr(main_module, "refresh_access_token", refresh)
 
-    assert request(main_module) == {"error": main_module.RECONNECT_MESSAGE}
+    monkeypatch.setattr(main_module, "REFUSED_AFTER_REFRESH", {})
+    monkeypatch.setattr(main_module, "load_tokens", lambda: {"access_token": "new" if refreshes else "a", "refresh_token": "r"})
+    assert request(main_module) == {"error": main_module.permission_message()}
     assert len(calls) == 2 and len(refreshes) == 1
+    # the same fresh token is not refreshed again for this endpoint
+    assert request(main_module) == {"error": main_module.permission_message()}
+    assert len(calls) == 3 and len(refreshes) == 1
     assert "Token retry failed: status 401" in capsys.readouterr().out
 
 
@@ -66,3 +71,25 @@ def test_token_row_errors_log_the_type_only(main_module, monkeypatch, capsys, na
     getattr(main_module, name)(*args)
     output = capsys.readouterr().out
     assert "RuntimeError" in output and "upstream detail" not in output
+
+
+@pytest.mark.parametrize("scope,named", [("stress", True), ("extapi:heart_health", True), ("upstream_detail", False)])
+def test_missing_permission_is_reported_without_refreshing(main_module, monkeypatch, scope, named):
+    async def refresh(_):
+        raise AssertionError("must not refresh")
+
+    body = '{"detail": "Token is not authorized access %s scope."}' % scope
+    calls = fake_oura(monkeypatch, main_module, lambda: types.SimpleNamespace(status_code=401, text=body))
+    monkeypatch.setattr(main_module, "refresh_access_token", refresh)
+
+    error = request(main_module)["error"]
+
+    assert "did not allow" in error and "expired" not in error
+    assert (scope.split(":")[-1] in error) is named
+    assert len(calls) == 1
+
+
+def test_forbidden_is_not_reported_as_expired(main_module, monkeypatch):
+    fake_oura(monkeypatch, main_module, lambda: types.SimpleNamespace(status_code=403, text="upstream detail"))
+    error = request(main_module)["error"]
+    assert "403" in error and "upstream detail" not in error

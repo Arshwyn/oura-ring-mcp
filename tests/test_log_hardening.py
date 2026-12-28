@@ -59,7 +59,7 @@ def test_refresh_exception_log_is_one_line(main_module, monkeypatch, capsys):
             return False
 
         async def get(self, *_, **__):
-            return types.SimpleNamespace(status_code=401)
+            return types.SimpleNamespace(status_code=401, text="")
 
     async def fail(_):
         raise RuntimeError(HOSTILE)

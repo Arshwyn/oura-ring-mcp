@@ -2,6 +2,7 @@ import os
 import asyncio
 import json
 import logging
+import re
 import httpx
 import time
 import secrets
@@ -217,6 +218,28 @@ async def get_valid_token():
 
 RECONNECT_MESSAGE = "Your Oura connection has expired. Please visit /auth/login to reconnect."
 
+# Oura answers a token that lacks a scope with a 401 naming the scope.
+MISSING_SCOPE = re.compile(r"not authorized (?:to )?access (?:extapi:)?([A-Za-z0-9_]+) scope", re.IGNORECASE)
+# How long a freshly refreshed token that was still refused is not refreshed again.
+REFUSED_TOKEN_SECONDS = 60 * 60
+# endpoint -> (refused access token, monotonic time it stops being remembered)
+REFUSED_AFTER_REFRESH = {}
+
+def permission_message(scope=None):
+    known = scope if scope in OURA_PUBLISHED_SCOPES + OURA_UNPUBLISHED_SCOPES else None
+    named = f" the '{known}' permission" if known else " a permission this data needs"
+    return (f"Oura did not allow this request: the link may not include{named}. "
+            "Visit /auth/login to link again and allow it.")
+
+def missing_scope_message(resp):
+    """The message for a 401 that is about a permission, else None."""
+    match = MISSING_SCOPE.search(resp.text)
+    if not match:
+        return None
+    message = permission_message(match.group(1).lower())
+    print(f"Oura request refused: {message}")
+    return message
+
 async def make_oura_request(endpoint: str, params: dict = None):
     token = await get_valid_token()
     if not token:
@@ -233,6 +256,13 @@ async def make_oura_request(endpoint: str, params: dict = None):
             resp = await client.get(url, headers=headers, params=params)
 
             if resp.status_code == 401:
+                # A missing permission is not an expired token: refreshing cannot help.
+                refused = missing_scope_message(resp)
+                if refused:
+                    return {"error": refused}
+                seen, until = REFUSED_AFTER_REFRESH.get(endpoint, (None, 0))
+                if seen == token and time.monotonic() < until:
+                    return {"error": permission_message()}
                 print("Token expired, refreshing...")
                 tokens = load_tokens()
                 if tokens and "refresh_token" in tokens:
@@ -243,8 +273,12 @@ async def make_oura_request(endpoint: str, params: dict = None):
                         stage = "retry"
                         resp = await client.get(url, headers=headers, params=params)
                         if resp.status_code == 401:
+                            # The token is new, so this is not about expiry.
                             print("Token retry failed: status 401")
-                            return {"error": RECONNECT_MESSAGE}
+                            refused = missing_scope_message(resp)
+                            if not refused:
+                                REFUSED_AFTER_REFRESH[endpoint] = (new_token, time.monotonic() + REFUSED_TOKEN_SECONDS)
+                            return {"error": refused or permission_message()}
                     except Exception as e:
                         if isinstance(e, TokenRefreshError):
                             print(f"Token {stage} failed: {type(e).__name__}, status {e.status_code}, {e.summary}")
@@ -253,6 +287,9 @@ async def make_oura_request(endpoint: str, params: dict = None):
                         return {"error": RECONNECT_MESSAGE}
                 else:
                     return {"error": "No refresh token available. Please visit /auth/login to authenticate again."}
+
+            if resp.status_code == 403:
+                return {"error": "API Error 403: a permission is not granted or the Oura membership has lapsed"}
 
             if resp.status_code != 200:
                 return {"error": f"API Error {resp.status_code}"}

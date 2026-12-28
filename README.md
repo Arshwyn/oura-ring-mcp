@@ -182,6 +182,10 @@ deliberate choice. The exact-match list keeps open-redirect risk closed: a
 2. `<BASE_URL>/healthz` returns a liveness response; point an uptime monitor
    at it.
 
+If a data tool reports that Oura did not allow the request, the link lacks a
+permission (named when Oura names it): link again at `/auth/login`. The message
+that the connection has expired means the token could not be refreshed.
+
 ## Connector tokens and persistence
 
 The MCP endpoint (`POST /`) is stateless: it issues no `Mcp-Session-Id` and
