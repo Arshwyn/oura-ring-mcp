@@ -1,0 +1,104 @@
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from test_app_smoke import CLIENT, EXPECTED_TOOLS
+
+ACCEPT = "application/json, text/event-stream"
+OLD_SESSION = "0123456789abcdef0123456789abcdef"
+
+
+@pytest.fixture()
+def client(main_module):
+    with TestClient(main_module.app, follow_redirects=False) as c:
+        yield c
+
+
+def rpc(client, token, method="tools/list", params=None, session=None):
+    headers = {"Accept": ACCEPT}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    if session is not None:
+        headers["Mcp-Session-Id"] = session
+    body = {"jsonrpc": "2.0", "id": 1, "method": method}
+    if params is not None:
+        body["params"] = params
+    return client.post("/", json=body, headers=headers)
+
+
+def result(response):
+    assert response.status_code == 200, response.text
+    if response.headers["content-type"].startswith("text/event-stream"):
+        data = [line[5:] for line in response.text.splitlines() if line.startswith("data:")]
+        return json.loads(data[-1])["result"]
+    return response.json()["result"]
+
+
+def fresh_main():
+    """A second copy of the app, as after a process restart (same fake database)."""
+    path = Path(__file__).resolve().parent.parent / "main.py"
+    spec = importlib.util.spec_from_file_location("main_restarted", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_tools_list_needs_no_session_id(client, main_module):
+    token = main_module.CONNECTOR_STORE.issue("test-client")["access_token"]
+    r = rpc(client, token)
+    assert {t["name"] for t in result(r)["tools"]} == EXPECTED_TOOLS
+    assert "mcp-session-id" not in r.headers
+
+
+def test_tokens_and_requests_survive_restart(main_module):
+    issued = main_module.CONNECTOR_STORE.issue("test-client")
+    restarted = fresh_main()
+    with TestClient(restarted.app) as c:
+        for session in (OLD_SESSION, None):
+            r = rpc(c, issued["access_token"], session=session)
+            assert len(result(r)["tools"]) == 12
+        r = c.post("/oauth/token", data={
+            "grant_type": "refresh_token", "refresh_token": issued["refresh_token"], **CLIENT,
+        })
+        assert r.status_code == 200
+
+
+def test_initialize_then_tool_call_without_session_id(client, main_module, monkeypatch):
+    async def fake_request(endpoint, params=None):
+        return {"endpoint": endpoint}
+
+    monkeypatch.setattr(main_module, "make_oura_request", fake_request)
+    token = main_module.CONNECTOR_STORE.issue("test-client")["access_token"]
+    init = result(rpc(client, token, "initialize", {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    }))
+    assert "serverInfo" in init
+    called = result(rpc(client, token, "tools/call", {"name": "get_personal_info", "arguments": {}}))
+    assert "personal_info" in called["content"][0]["text"]
+
+
+@pytest.mark.parametrize("case", ["missing", "unknown", "expired", "revoked"])
+def test_auth_enforced_on_every_request(client, main_module, case):
+    store = main_module.CONNECTOR_STORE
+    issued = store.issue("test-client")
+    token = issued["access_token"]
+    assert rpc(client, token, session=OLD_SESSION).status_code == 200
+    if case == "missing":
+        token = None
+    elif case == "unknown":
+        token = "not-a-token"
+    elif case == "expired":
+        from connector_tokens import hash_token
+
+        store._access[hash_token(token)]["expires_at"] = 0
+    else:
+        store.refresh(issued["refresh_token"], "test-client")
+        store.refresh(issued["refresh_token"], "test-client")
+    for session in (OLD_SESSION, None):
+        r = rpc(client, token, session=session)
+        assert r.status_code == 401
+        assert "resource_metadata" in r.headers["www-authenticate"]
