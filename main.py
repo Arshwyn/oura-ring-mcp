@@ -539,7 +539,7 @@ async def oauth_token(request: Request):
     return respond(token_response(issued))
 
 # Kept off the bare origin ("/") on purpose -- that path is now the MCP
-# Streamable HTTP endpoint itself (GET/POST/DELETE, bearer-token gated).
+# Streamable HTTP endpoint itself (POST, bearer-token gated).
 # Point any uptime monitor at /healthz for liveness.
 @mcp.custom_route("/healthz", methods=["GET"])
 async def health_check(request: Request):
@@ -569,16 +569,16 @@ class RequestLoggingMiddleware:
 
 
 # Streamable HTTP transport (MCP protocol 2025-03-26+): a single endpoint
-# accepting POST with a JSON-RPC body, session-scoped via the
-# Mcp-Session-Id header -- what Claude's connector actually uses, not the
-# legacy separate GET-a-stream-then-POST-messages pattern the old
-# transport="sse" call provided. Mounted at the bare origin ("/") per the
+# accepting POST with a JSON-RPC body -- what Claude's connector actually uses,
+# not the legacy separate GET-a-stream-then-POST-messages pattern the old
+# transport="sse" call provided. It is stateless: no Mcp-Session-Id is issued or
+# required, so a restart or redeploy does not strand connected clients. Mounted at the bare origin ("/") per the
 # convention that works with the Claude connector: it should
 # be configured with just BASE_URL, no path. `auth=` above (BearerTokenVerifier)
 # makes FastMCP wrap this route in a real bearer-token check on every
 # request, returning 401 + a WWW-Authenticate header pointing at
 # /.well-known/oauth-protected-resource on failure.
-app = mcp.http_app(path="/", transport="http")
+app = mcp.http_app(path="/", transport="http", stateless_http=True)
 
 app.add_middleware(RequestLoggingMiddleware)
 

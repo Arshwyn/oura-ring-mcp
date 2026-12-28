@@ -162,6 +162,11 @@ deliberate choice. The exact-match list keeps open-redirect risk closed: a
 
 ## Connector tokens and persistence
 
+The MCP endpoint (`POST /`) is stateless: it issues no `Mcp-Session-Id` and needs
+none (one sent by a client is ignored), and `GET` and `DELETE` on `/` are not
+served. Every request is still checked for a valid bearer token. After an update
+that changes the tools, a client may need to refresh its tool list.
+
 The token endpoint (`POST /oauth/token`) supports the `authorization_code` and
 `refresh_token` grants, both advertised in the discovery metadata. A code
 exchange returns an access token (valid 1 hour) and a refresh token (valid 90
@@ -202,8 +207,9 @@ then lapse within an hour.
 uv run --group dev pytest
 ```
 
-The tests cover the token store, the token endpoint, and a no-network app
-smoke check (401 challenge, tool list, code and refresh flow).
+The tests cover the token store, the token endpoint, a no-network app smoke
+check (401 challenge, tool list, code and refresh flow) and the stateless
+transport (restart, tool calls without a session, auth on every request).
 
 ## Security notes
 
