@@ -689,10 +689,12 @@ app.add_middleware(AuthSecurityHeadersMiddleware)
 
 app.add_middleware(RequestLoggingMiddleware)
 
+# Any origin may call, but never with browser credentials: clients authenticate
+# with an explicit Authorization header, and the only cookie (/auth) is same-origin.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
