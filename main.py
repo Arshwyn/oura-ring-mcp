@@ -111,7 +111,7 @@ def save_connector_state(state):
     }).execute()
 
 # Failures to load or save never raise: the store logs a warning (no token
-# values) and keeps working in memory.
+# values), keeps working in memory and retries a failed load later.
 CONNECTOR_STORE = ConnectorTokenStore(load=load_connector_state, save=save_connector_state)
 
 LOG_FIELD_CAP = 200
@@ -235,6 +235,8 @@ class BearerTokenVerifier(TokenVerifier):
     """
 
     async def verify_token(self, token: str):
+        if CONNECTOR_STORE.load_pending():
+            await asyncio.to_thread(CONNECTOR_STORE.retry_load)
         if CONNECTOR_STORE.lookup_access(token) is None:
             return None
         return AccessToken(token=token, client_id=MCP_CLIENT_ID, scopes=[])

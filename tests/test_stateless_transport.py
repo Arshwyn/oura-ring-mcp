@@ -1,10 +1,12 @@
 import importlib.util
 import json
+import time
 from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
 
+from connector_tokens import ConnectorTokenStore, hash_token
 from test_app_smoke import CLIENT, EXPECTED_TOOLS
 
 ACCEPT = "application/json, text/event-stream"
@@ -92,8 +94,6 @@ def test_auth_enforced_on_every_request(client, main_module, case):
     elif case == "unknown":
         token = "not-a-token"
     elif case == "expired":
-        from connector_tokens import hash_token
-
         store._access[hash_token(token)]["expires_at"] = 0
     else:
         store.refresh(issued["refresh_token"], "test-client")
@@ -102,3 +102,30 @@ def test_auth_enforced_on_every_request(client, main_module, case):
         r = rpc(client, token, session=session)
         assert r.status_code == 401
         assert "resource_metadata" in r.headers["www-authenticate"]
+
+
+def test_endpoints_recover_after_failed_load(client, main_module, monkeypatch):
+    saved = {}
+    stored = ConnectorTokenStore(save=saved.update).issue("test-client")
+    broken = [True]
+    now = [time.time()]
+
+    def load():
+        if broken[0]:
+            raise RuntimeError("down")
+        return saved
+
+    store = ConnectorTokenStore(load=load, save=lambda s: None, now=lambda: now[0], warn=lambda m: None)
+    monkeypatch.setattr(main_module, "CONNECTOR_STORE", store)
+    refresh = {"grant_type": "refresh_token", "refresh_token": stored["refresh_token"], **CLIENT}
+
+    r = client.post("/oauth/token", data=refresh)
+    assert (r.status_code, r.json()) == (503, {"error": "temporarily_unavailable"})
+    assert r.headers["cache-control"] == "no-store"
+    assert rpc(client, stored["access_token"]).status_code == 401
+
+    broken[0] = False
+    now[0] += 10
+    # verifying the access token is enough to trigger the retry
+    assert rpc(client, stored["access_token"]).status_code == 200
+    assert client.post("/oauth/token", data=refresh).status_code == 200

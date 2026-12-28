@@ -13,8 +13,11 @@ import time
 ACCESS_TOKEN_TTL_SECONDS = 60 * 60
 REFRESH_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60
 STATE_VERSION = 1
+LOAD_RETRY_SECONDS = 10
 
 INVALID_GRANT = {"error": "invalid_grant"}
+# The stored state has not been read yet, so an unknown refresh token may be good.
+TEMPORARILY_UNAVAILABLE = {"error": "temporarily_unavailable"}
 
 
 def hash_token(token):
@@ -44,16 +47,52 @@ class ConnectorTokenStore:
         # Persistence is switched off when the stored value cannot be understood,
         # so that value is never overwritten.
         self._persist = save is not None
+        self._load_fn = load
+        # True until the stored state has been read; nothing is saved while it is.
+        self._unread = load is not None
+        self._loading = False
+        self._next_load_at = 0.0
+        self._discard_stored = False
         if load is not None:
-            self._load(load)
+            try:
+                self._read()
+            except Exception as e:
+                self._warn(
+                    f"Connector token store unavailable ({type(e).__name__}); "
+                    "keeping tokens in memory only until it can be read"
+                )
 
-    def _load(self, load):
+    def load_pending(self):
+        """True when a failed read is due for a retry, or one is in progress (lock-free)."""
+        return self._unread and (self._loading or self._now() >= self._next_load_at)
+
+    def retry_load(self):
+        """Retry a failed read if one is due. Does network I/O; keep off the event loop."""
+        with self._lock:
+            if not self._unread or self._now() < self._next_load_at:
+                return
+            try:
+                self._read()
+            except Exception:
+                return
+            self._warn("Connector token store is available again")
+            self._save()
+
+    def _read(self):
+        """Merge the stored state into memory. Raises when it cannot be read."""
+        self._loading = True
         try:
-            state = load()
-        except Exception as e:
-            self._warn(f"Connector token store unavailable ({type(e).__name__}); keeping tokens in memory only")
-            self._persist = False
-            return
+            state = self._load_fn()
+        except Exception:
+            self._next_load_at = self._now() + LOAD_RETRY_SECONDS
+            raise
+        else:
+            self._apply(state)
+            self._unread = False
+        finally:
+            self._loading = False
+
+    def _apply(self, state):
         if state is None:
             return
         try:
@@ -69,8 +108,12 @@ class ConnectorTokenStore:
             self._warn("Connector token state is unreadable; keeping tokens in memory only and leaving it untouched")
             self._persist = False
             return
-        self._access = {h: dict(e) for h, e in access.items()}
-        self._refresh = {h: dict(e) for h, e in refresh.items()}
+        if self._discard_stored:
+            return
+        # Entries minted while the state was unread are kept. Whole dicts are
+        # swapped so the lock-free lookup never sees a partial merge.
+        self._access = {**{h: dict(e) for h, e in access.items()}, **self._access}
+        self._refresh = {**{h: dict(e) for h, e in refresh.items()}, **self._refresh}
         self._prune()
 
     def _prune(self):
@@ -81,7 +124,7 @@ class ConnectorTokenStore:
             del self._refresh[h]
 
     def _save(self):
-        if not self._persist:
+        if not self._persist or self._unread:
             return
         self._prune()
         state = {
@@ -113,6 +156,7 @@ class ConnectorTokenStore:
 
     def issue(self, client_id):
         with self._lock:
+            self.retry_load()
             out = self._mint(client_id, secrets.token_hex(16))
             self._save()
             return out
@@ -129,12 +173,15 @@ class ConnectorTokenStore:
         return e["client_id"]
 
     def refresh(self, token, client_id):
-        """Rotate a refresh token. Returns a new pair or {"error": "invalid_grant"}."""
+        """Rotate a refresh token. Returns a new pair or an {"error": ...} dict."""
         if not isinstance(token, str) or not token:
             return dict(INVALID_GRANT)
         with self._lock:
+            self.retry_load()
             h = hash_token(token)
             e = self._refresh.get(h)
+            if not e and self._unread:
+                return dict(TEMPORARILY_UNAVAILABLE)
             if not e or e["expires_at"] <= self._now() or e["client_id"] != client_id:
                 return dict(INVALID_GRANT)
             if e["rotated"]:
@@ -150,4 +197,6 @@ class ConnectorTokenStore:
         with self._lock:
             self._access.clear()
             self._refresh.clear()
+            # A later read must not bring revoked sessions back.
+            self._discard_stored = True
             self._save()

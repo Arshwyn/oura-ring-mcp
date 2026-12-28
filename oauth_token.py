@@ -29,6 +29,8 @@ def handle_refresh_grant(store, expected_id, expected_secret, client_id, client_
     if not isinstance(refresh_token, str) or not refresh_token:
         return 400, {"error": "invalid_request"}, "missing refresh_token"
     result = store.refresh(refresh_token, client_id)
+    if result.get("error") == "temporarily_unavailable":
+        return 503, {"error": "temporarily_unavailable"}, "temporarily_unavailable"
     if "error" in result:
         return 400, {"error": "invalid_grant"}, "invalid_grant"
     return 200, token_response(result), None
