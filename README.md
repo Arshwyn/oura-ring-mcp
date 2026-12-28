@@ -266,5 +266,7 @@ including recovery after a failed token read.
   a callback from `MCP_REDIRECT_URIS` only stops new authorisations; existing
   refresh tokens stay valid until rotation or expiry, because tokens are bound to
   the client, not to the callback.
+- CORS allows any origin but not credentials (cookies). Clients send their
+  token in the `Authorization` header, which is still allowed.
 - Connector access and refresh tokens are stored only as SHA-256 hashes and
   survive restarts; see "Connector tokens and persistence".
