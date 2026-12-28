@@ -585,7 +585,7 @@ async def oauth_authorize(request: Request):
         # client_id isn't secret, so a mismatch here is expected during
         # initial setup (or from a scanner) -- log it, but never redirect
         # to a redirect_uri that isn't in the pre-configured set above.
-        print(f"/oauth/authorize rejected: redirect_uri mismatch, received={cap_text(redirect_uri)!r}")
+        print(f"/oauth/authorize rejected: redirect_uri mismatch, received={cap_text((redirect_uri or '').split('?')[0])!r}")
         return JSONResponse(
             {"error": "invalid_request", "error_description": "redirect_uri does not match a configured value"},
             status_code=400,

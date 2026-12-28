@@ -75,3 +75,14 @@ def test_refresh_exception_log_is_one_line(main_module, monkeypatch, capsys):
     lines = [line for line in output.split("\n") if "failed" in line or "forged" in line]
     assert lines == ["Token refresh failed: RuntimeError"]
     assert "\r" not in output
+
+
+def test_redirect_mismatch_log_drops_the_query(client, capsys):
+    r = client.get("/oauth/authorize", params={
+        "client_id": "test-client",
+        "redirect_uri": "https://other.example.test/cb?code=abc&state=def",
+    })
+    assert r.status_code == 400
+    output = capsys.readouterr().out
+    assert "received='https://other.example.test/cb'" in output
+    assert "abc" not in output and "def'" not in output
