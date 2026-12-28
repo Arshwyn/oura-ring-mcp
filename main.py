@@ -19,7 +19,9 @@ from starlette.middleware.cors import CORSMiddleware
 from supabase import create_client, Client
 from datetime import datetime, timezone
 from connector_tokens import ConnectorTokenStore
-from auth_link import COOKIE_NAME, STATE_TTL_SECONDS, WRONG_SECRET_DELAY_SECONDS, LinkStateStore, secret_matches
+from auth_link import (
+    COOKIE_NAME, STATE_TTL_SECONDS, WRONG_SECRET_DELAY_SECONDS, AttemptGate, LinkStateStore, secret_matches,
+)
 from redirect_uris import parse_mcp_redirect_uris
 from oauth_token import NO_STORE_HEADERS, client_authenticated, handle_refresh_grant, token_response
 
@@ -337,6 +339,7 @@ async def get_enhanced_tags(start_date: str, end_date: str) -> str:
 # --- SERVER & OURA AUTH ROUTES ---
 
 LINK_STATES = LinkStateStore()
+WRONG_SECRET_GATE = AttemptGate()
 
 LOGIN_FORM = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Link Oura</title></head>
@@ -382,9 +385,16 @@ async def login(request: Request):
         return HTMLResponse("Invalid request.", status_code=400, headers=NO_STORE)
     if form is None:
         return HTMLResponse("Request too large.", status_code=413, headers=NO_STORE)
+    # No await between this check and hold(), so the bound cannot be overrun.
+    if WRONG_SECRET_GATE.full():
+        return HTMLResponse(
+            "Too many attempts. Try again shortly.", status_code=429,
+            headers={**NO_STORE, "Retry-After": "1"},
+        )
     supplied = form.get("secret")
     if not isinstance(supplied, str) or not secret_matches(supplied, MCP_CLIENT_SECRET):
-        await asyncio.sleep(WRONG_SECRET_DELAY_SECONDS)
+        with WRONG_SECRET_GATE.hold():
+            await asyncio.sleep(WRONG_SECRET_DELAY_SECONDS)
         return HTMLResponse("Invalid secret.", status_code=403, headers=NO_STORE)
     state = LINK_STATES.issue()
     params = urlencode({

@@ -3,11 +3,37 @@
 import hmac
 import secrets
 import time
+from contextlib import contextmanager
 
 STATE_TTL_SECONDS = 10 * 60
 MAX_PENDING = 100
 COOKIE_NAME = "oura_link_state"
 WRONG_SECRET_DELAY_SECONDS = 1.0
+MAX_DELAYED_ATTEMPTS = 5
+
+
+class AttemptGate:
+    """Bounds how many wrong-secret attempts can be waiting out their delay.
+
+    While every slot is taken, further attempts are refused without looking at
+    the secret, which caps the guess rate at ``limit`` per delay. Nothing stays
+    locked once the delays end. Use from the event loop only.
+    """
+
+    def __init__(self, limit=MAX_DELAYED_ATTEMPTS):
+        self._limit = limit
+        self._held = 0
+
+    def full(self):
+        return self._held >= self._limit
+
+    @contextmanager
+    def hold(self):
+        self._held += 1
+        try:
+            yield
+        finally:
+            self._held -= 1
 
 
 class LinkStateStore:
