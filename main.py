@@ -21,7 +21,7 @@ from mcp.server.auth.routes import build_resource_metadata_url
 from starlette.middleware.cors import CORSMiddleware
 from supabase import create_client, Client, ClientOptions
 from datetime import datetime, timezone
-from connector_tokens import ConnectorTokenStore
+from connector_tokens import ConnectorTokenStore, hash_token
 from auth_link import (
     COOKIE_NAME, STATE_TTL_SECONDS, WRONG_SECRET_DELAY_SECONDS, AttemptGate, FailureLimiter, LinkStateStore,
     client_network, secret_matches,
@@ -717,16 +717,21 @@ async def oauth_token(request: Request):
     def respond(body, status_code=200):
         return JSONResponse(body, status_code=status_code, headers=NO_STORE_HEADERS)
 
-    # A blocked client is refused before its secret is looked at, except for a
-    # refresh with a current token: several users of a hosted client can share an
-    # address. Only wrong secrets are counted and delayed. No await between the
-    # check and record().
+    # A blocked client is refused, except for a refresh with a current token and
+    # the right secret: several users of a hosted client can share an address.
+    # Wrong secrets tried that way are counted against the token, so it cannot be
+    # used to get round the limit. No await between a check and its record().
     key = client_key(request)
     wait = FAILED_ATTEMPTS.retry_after(key) if key else 0
     if wait and grant_type == "refresh_token" and CONNECTOR_STORE.is_current_refresh(
         form.get("refresh_token"), MCP_CLIENT_ID
     ):
-        wait = 0
+        token_key = "refresh:" + hash_token(form.get("refresh_token"))
+        if not FAILED_ATTEMPTS.retry_after(token_key):
+            if client_authenticated(client_id, client_secret, MCP_CLIENT_ID, MCP_CLIENT_SECRET):
+                wait = 0
+            elif client_secret:
+                FAILED_ATTEMPTS.record(token_key)
     if wait:
         print("/oauth/token rejected: too many failed attempts")
         return JSONResponse(
