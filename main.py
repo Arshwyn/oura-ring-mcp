@@ -37,6 +37,15 @@ OURA_AUTH_URL = "https://cloud.ouraring.com/oauth/authorize"
 OURA_TOKEN_URL = "https://api.ouraring.com/oauth/token"
 OURA_BASE_URL = "https://api.ouraring.com/v2/usercollection"
 
+REQUIRED_SETTINGS = (
+    "BASE_URL", "CLIENT_ID", "CLIENT_SECRET", "REDIRECT_URI",
+    "MCP_CLIENT_ID", "MCP_CLIENT_SECRET", "SUPABASE_URL", "SUPABASE_KEY",
+)
+# Fail at startup, not on first use. Names only: values are never printed.
+_missing = [name for name in REQUIRED_SETTINGS if not os.getenv(name, "").strip()]
+if _missing:
+    raise RuntimeError(f"Missing required environment variables: {', '.join(_missing)}")
+
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 MCP_NAME = "oura"
