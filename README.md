@@ -246,6 +246,9 @@ including recovery after a failed token read.
 ## Security notes
 
 - Never commit `.env`.
+- Logs carry no query strings, upstream response text or exception messages:
+  Oura token errors log the status and a standard OAuth error code, other
+  failures log the error type. Tool errors report at most the HTTP status.
 - The container is hardened: non-root user, read-only root filesystem, no
   capabilities, and `no-new-privileges`.
 - `MCP_CLIENT_SECRET` authenticates the connector client at `/oauth/token`
@@ -262,8 +265,8 @@ including recovery after a failed token read.
   HttpOnly, Secure, SameSite=Lax cookie. `/auth/callback` accepts the response
   only when the cookie and the `state` parameter match an unexpired, unused
   value, and rejects anything else with a 400 before exchanging the code. A
-  failed exchange returns a generic message; the status and a capped, escaped
-  summary (or the error type) go to the server log. Why:
+  failed exchange returns a generic message; the status and the error code (or
+  the error type) go to the server log. Why:
   the state alone ties a callback to the browser that started it, and the
   secret ensures only the owner can start a link that replaces the stored Oura
   tokens. Pending states are in memory, so a restart during linking just means

@@ -1,6 +1,7 @@
 import os
 import asyncio
 import json
+import logging
 import httpx
 import time
 import secrets
@@ -726,6 +727,26 @@ class RequestLoggingMiddleware:
             # The path is caller-controlled: cap it, and repr() escapes control characters.
             print(f"{datetime.now(timezone.utc).isoformat()} {cap_text(scope['method'])} {cap_text(scope['path'])!r}")
         await self.app(scope, receive, send)
+
+
+class DropQueryString(logging.Filter):
+    """Keep query strings, which can carry OAuth codes and state, out of the
+    server's own log lines. Method, path and status are left in place.
+    """
+
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                a.split("?", 1)[0] if isinstance(a, str) and a.startswith("/") else a
+                for a in record.args
+            )
+        return True
+
+
+# Set on the loggers themselves, so it applies however uvicorn is started.
+# "uvicorn.error" carries the WebSocket handshake lines.
+for _name in ("uvicorn.access", "uvicorn.error"):
+    logging.getLogger(_name).addFilter(DropQueryString())
 
 
 # Streamable HTTP transport (MCP protocol 2025-03-26+): a single endpoint
