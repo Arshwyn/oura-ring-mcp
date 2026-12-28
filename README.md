@@ -175,7 +175,8 @@ needs none (one sent by a client is ignored), and `GET`, `HEAD` and `DELETE` on
 `/` are not served. Every request is still checked for a valid bearer token:
 without one, all of these methods return 401 with the `resource_metadata`
 challenge (so an uptime check or smoke test can expect 401 on `GET /`), and an
-authenticated `GET` or `HEAD` returns 405. After an update that changes the
+authenticated `GET` or `HEAD` returns 405. Every 405 on `/` carries
+`Allow: POST`. After an update that changes the
 tools, a client may need to refresh its tool list.
 
 The token endpoint (`POST /oauth/token`) supports the `authorization_code` and

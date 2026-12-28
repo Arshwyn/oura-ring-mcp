@@ -156,3 +156,11 @@ def test_unauthenticated_delete_is_challenged(client):
     r = client.delete("/")
     assert r.status_code == 401
     assert "resource_metadata" in r.headers["www-authenticate"]
+
+
+@pytest.mark.parametrize("method", ["PUT", "PATCH", "OPTIONS", "DELETE", "PROPFIND"])
+def test_every_405_at_the_mcp_endpoint_allows_post(client, main_module, method):
+    token = main_module.CONNECTOR_STORE.issue("test-client")["access_token"]
+    r = client.request(method, "/", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 405
+    assert r.headers.get_list("allow") == ["POST"]
