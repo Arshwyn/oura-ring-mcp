@@ -202,6 +202,8 @@ async def get_valid_token():
         return None
     return tokens.get("access_token")
 
+RECONNECT_MESSAGE = "Your Oura connection has expired. Please visit /auth/login to reconnect."
+
 async def make_oura_request(endpoint: str, params: dict = None):
     token = await get_valid_token()
     if not token:
@@ -227,12 +229,15 @@ async def make_oura_request(endpoint: str, params: dict = None):
                         headers["Authorization"] = f"Bearer {new_token}"
                         stage = "retry"
                         resp = await client.get(url, headers=headers, params=params)
+                        if resp.status_code == 401:
+                            print("Token retry failed: status 401")
+                            return {"error": RECONNECT_MESSAGE}
                     except Exception as e:
                         if isinstance(e, TokenRefreshError):
                             print(f"Token {stage} failed: {type(e).__name__}, status {e.status_code}, {e.summary}")
                         else:
                             print(f"Token {stage} failed: {type(e).__name__}: {cap_text(e)!r}")
-                        return {"error": f"Your Oura connection has expired. Please visit /auth/login to reconnect."}
+                        return {"error": RECONNECT_MESSAGE}
                 else:
                     return {"error": "No refresh token available. Please visit /auth/login to authenticate again."}
 
