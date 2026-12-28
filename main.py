@@ -112,7 +112,7 @@ def save_tokens(tokens):
         supabase.table("auth_store").upsert(data).execute()
         print(f"Tokens saved to Supabase for {MCP_NAME}.")
     except Exception as e:
-        print(f"Error saving tokens to Supabase: {e}")
+        print(f"Error saving tokens to Supabase: {type(e).__name__}")
 
 def load_tokens():
     try:
@@ -121,7 +121,7 @@ def load_tokens():
             return response.data[0].get("tokens")
         return None
     except Exception as e:
-        print(f"Error loading tokens from Supabase: {e}")
+        print(f"Error loading tokens from Supabase: {type(e).__name__}")
         return None
 
 def load_connector_state():
@@ -236,17 +236,18 @@ async def make_oura_request(endpoint: str, params: dict = None):
                         if isinstance(e, TokenRefreshError):
                             print(f"Token {stage} failed: {type(e).__name__}, status {e.status_code}, {e.summary}")
                         else:
-                            print(f"Token {stage} failed: {type(e).__name__}: {cap_text(e)!r}")
+                            print(f"Token {stage} failed: {type(e).__name__}")
                         return {"error": RECONNECT_MESSAGE}
                 else:
                     return {"error": "No refresh token available. Please visit /auth/login to authenticate again."}
 
             if resp.status_code != 200:
-                return {"error": f"API Error {resp.status_code}: {resp.text}"}
+                return {"error": f"API Error {resp.status_code}"}
 
             return resp.json()
         except Exception as e:
-            return {"error": str(e)}
+            print(f"Oura request failed: {type(e).__name__}")
+            return {"error": "Request to Oura failed"}
 
 
 # --- CLAUDE CONNECTOR AUTH (bearer-token verification for the MCP transport) ---
