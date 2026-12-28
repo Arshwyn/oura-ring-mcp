@@ -17,7 +17,7 @@ from fastmcp.server.auth import TokenVerifier, AccessToken
 from fastmcp.server.auth.middleware import RequireAuthMiddleware
 from mcp.server.auth.routes import build_resource_metadata_url
 from starlette.middleware.cors import CORSMiddleware
-from supabase import create_client, Client
+from supabase import create_client, Client, ClientOptions
 from datetime import datetime, timezone
 from connector_tokens import ConnectorTokenStore
 from auth_link import (
@@ -50,6 +50,15 @@ if _missing:
     raise RuntimeError(f"Missing required environment variables: {', '.join(_missing)}")
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+# Requests can be waiting on the connector state read, so it gets its own client
+# that gives up quickly (the store retries later). Writes keep the defaults.
+STORE_READ_TIMEOUT_SECONDS = 5
+store_reader: Client = create_client(
+    SUPABASE_URL, SUPABASE_KEY,
+    options=ClientOptions(
+        postgrest_client_timeout=STORE_READ_TIMEOUT_SECONDS, postgrest_client_retry=False,
+    ),
+)
 
 MCP_NAME = "oura"
 
@@ -117,7 +126,7 @@ def load_tokens():
 
 def load_connector_state():
     """Return the stored connector token state, or None when no row exists yet."""
-    response = supabase.table("auth_store").select("tokens").eq("mcp_name", CONNECTOR_TOKENS_ROW).execute()
+    response = store_reader.table("auth_store").select("tokens").eq("mcp_name", CONNECTOR_TOKENS_ROW).execute()
     if response.data and len(response.data) > 0:
         return response.data[0].get("tokens")
     return None
@@ -253,10 +262,24 @@ class BearerTokenVerifier(TokenVerifier):
     failure, handled by the framework rather than hand-rolled per route.
     """
 
+    _store_retry = None
+
+    def _retry_store_load(self):
+        """Start a retry of the failed store read, or return the one in flight."""
+        if self._store_retry is None or self._store_retry.done():
+            self._store_retry = asyncio.ensure_future(asyncio.to_thread(CONNECTOR_STORE.retry_load))
+        return self._store_retry
+
     async def verify_token(self, token: str):
+        # Memory first: a known token never waits for the database. An unknown
+        # one may be in the unread stored state, so it waits for the shared retry.
+        known = CONNECTOR_STORE.lookup_access(token) is not None
         if CONNECTOR_STORE.load_pending():
-            await asyncio.to_thread(CONNECTOR_STORE.retry_load)
-        if CONNECTOR_STORE.lookup_access(token) is None:
+            retry = self._retry_store_load()
+            if not known:
+                await asyncio.shield(retry)  # one caller leaving must not cancel it
+                known = CONNECTOR_STORE.lookup_access(token) is not None
+        if not known:
             return None
         return AccessToken(token=token, client_id=MCP_CLIENT_ID, scopes=[])
 
