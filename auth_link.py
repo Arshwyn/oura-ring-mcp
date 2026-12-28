@@ -1,6 +1,8 @@
 """Single-use, short-lived state for the Oura account link flow."""
 
 import hmac
+import ipaddress
+import math
 import secrets
 import time
 from contextlib import contextmanager
@@ -10,6 +12,61 @@ MAX_PENDING = 100
 COOKIE_NAME = "oura_link_state"
 WRONG_SECRET_DELAY_SECONDS = 1.0
 MAX_DELAYED_ATTEMPTS = 5
+# Below MAX_DELAYED_ATTEMPTS, so one client cannot hold every slot.
+MAX_FAILURES_PER_CLIENT = 3
+FAILURE_WINDOW_SECONDS = 60
+MAX_TRACKED_CLIENTS = 1000
+
+
+def client_network(value):
+    """The key a client address is limited under, or None if it is not an address.
+
+    IPv6 is keyed by /64, which one client normally has to itself.
+    """
+    try:
+        address = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return None
+    if address.version == 6:
+        if address.ipv4_mapped:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network((int(address) >> 64 << 64, 64)))
+    return str(address)
+
+
+class FailureLimiter:
+    """Counts failed secret attempts per client over a sliding window.
+
+    Only failures are recorded. The table is bounded, dropping the client that
+    failed longest ago. Use from the event loop only.
+    """
+
+    def __init__(self, limit=MAX_FAILURES_PER_CLIENT, window=FAILURE_WINDOW_SECONDS,
+                 max_clients=MAX_TRACKED_CLIENTS, clock=time.monotonic):
+        self._limit = limit
+        self._window = window
+        self._max = max_clients
+        self._clock = clock
+        self._failures = {}
+
+    def _recent(self, key):
+        cutoff = self._clock() - self._window
+        return [t for t in self._failures.get(key, ()) if t > cutoff]
+
+    def retry_after(self, key):
+        """Seconds the client has to wait, or 0 if it may try now."""
+        recent = self._recent(key)
+        if len(recent) < self._limit:
+            return 0
+        return max(1, math.ceil(recent[-self._limit] + self._window - self._clock()))
+
+    def record(self, key):
+        recent = self._recent(key)
+        recent.append(self._clock())
+        self._failures.pop(key, None)  # re-insert: the dict is kept oldest first
+        while len(self._failures) >= self._max:
+            del self._failures[next(iter(self._failures))]
+        self._failures[key] = recent[-self._limit:]
 
 
 class AttemptGate:
