@@ -220,10 +220,15 @@ RECONNECT_MESSAGE = "Your Oura connection has expired. Please visit /auth/login 
 
 # Oura answers a token that lacks a scope with a 401 naming the scope.
 MISSING_SCOPE = re.compile(r"not authorized (?:to )?access (?:extapi:)?([A-Za-z0-9_]+) scope", re.IGNORECASE)
-# How long a freshly refreshed token that was still refused is not refreshed again.
-REFUSED_TOKEN_SECONDS = 60 * 60
-# endpoint -> (refused access token, monotonic time it stops being remembered)
+# How long an endpoint that refused a freshly refreshed token causes no further
+# refresh. Short, because an expiry inside it goes unnoticed by that endpoint.
+REFUSED_ENDPOINT_SECONDS = 5 * 60
+# endpoint -> monotonic time until which its 401 does not trigger a refresh
 REFUSED_AFTER_REFRESH = {}
+
+# For a refusal that gives no reason, so either cause is possible.
+REFUSED_MESSAGE = ("Oura did not allow this request: the link may lack a permission this data needs, "
+                   "or it may have expired. Visit /auth/login to link again.")
 
 def permission_message(scope=None):
     known = scope if scope in OURA_PUBLISHED_SCOPES + OURA_UNPUBLISHED_SCOPES else None
@@ -260,9 +265,8 @@ async def make_oura_request(endpoint: str, params: dict = None):
                 refused = missing_scope_message(resp)
                 if refused:
                     return {"error": refused}
-                seen, until = REFUSED_AFTER_REFRESH.get(endpoint, (None, 0))
-                if seen == token and time.monotonic() < until:
-                    return {"error": permission_message()}
+                if time.monotonic() < REFUSED_AFTER_REFRESH.get(endpoint, 0):
+                    return {"error": REFUSED_MESSAGE}
                 print("Token expired, refreshing...")
                 tokens = load_tokens()
                 if tokens and "refresh_token" in tokens:
@@ -277,8 +281,8 @@ async def make_oura_request(endpoint: str, params: dict = None):
                             print("Token retry failed: status 401")
                             refused = missing_scope_message(resp)
                             if not refused:
-                                REFUSED_AFTER_REFRESH[endpoint] = (new_token, time.monotonic() + REFUSED_TOKEN_SECONDS)
-                            return {"error": refused or permission_message()}
+                                REFUSED_AFTER_REFRESH[endpoint] = time.monotonic() + REFUSED_ENDPOINT_SECONDS
+                            return {"error": refused or REFUSED_MESSAGE}
                     except Exception as e:
                         if isinstance(e, TokenRefreshError):
                             print(f"Token {stage} failed: {type(e).__name__}, status {e.status_code}, {e.summary}")
