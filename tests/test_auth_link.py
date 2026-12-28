@@ -300,3 +300,14 @@ def test_link_requests_the_ring_configuration_scope(client):
     r, _ = start_flow(client)
     scopes = parse_qs(urlsplit(r.headers["location"]).query)["scope"][0].split()
     assert "ring_configuration" in scopes
+
+
+def requested_scopes(client, **form):
+    r = client.post("/auth/login", data={"secret": "test-secret", **form})
+    return set(parse_qs(urlsplit(r.headers["location"]).query)["scope"][0].split())
+
+
+def test_link_uses_the_published_names_for_spo2_and_tags(client):
+    scopes = requested_scopes(client)
+    assert {"spo2", "tag"} <= scopes
+    assert not {"spo2Daily", "enhanced_tag"} & scopes
