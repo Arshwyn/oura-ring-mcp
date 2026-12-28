@@ -662,10 +662,16 @@ async def oauth_token(request: Request):
     def respond(body, status_code=200):
         return JSONResponse(body, status_code=status_code, headers=NO_STORE_HEADERS)
 
-    # A blocked client is refused before its secret is looked at. Only wrong
-    # secrets are counted and delayed. No await between the check and record().
+    # A blocked client is refused before its secret is looked at, except for a
+    # refresh with a current token: several users of a hosted client can share an
+    # address. Only wrong secrets are counted and delayed. No await between the
+    # check and record().
     key = client_key(request)
     wait = FAILED_ATTEMPTS.retry_after(key) if key else 0
+    if wait and grant_type == "refresh_token" and CONNECTOR_STORE.is_current_refresh(
+        form.get("refresh_token"), MCP_CLIENT_ID
+    ):
+        wait = 0
     if wait:
         print("/oauth/token rejected: too many failed attempts")
         return JSONResponse(

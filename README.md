@@ -302,10 +302,12 @@ address in it (the last entry if there are several; IPv6 by /64):
 - After 3 wrong secrets within 60 seconds, counted across `/oauth/token` and
   `/auth/login`, that client alone gets 429 with `Retry-After` on both until the
   window passes. Successful requests are never counted.
+- A refresh request carrying a current refresh token is not held back by that
+  block. Its client secret is still checked, and a wrong one is counted.
 - A client keeps at most 20 authorization codes pending; a further one drops
   only its own oldest.
 
 Without the setting, or for a request without the header, neither limit applies.
 Set it only to a header your proxy overwrites: anyone who can reach the server
 directly can put any address in it. Clients behind one shared address also share
-one limit, so abuse from that address can briefly block the others there.
+one limit, so abuse from that address can briefly block new sign-ins there.

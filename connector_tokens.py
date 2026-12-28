@@ -173,6 +173,14 @@ class ConnectorTokenStore:
             return None
         return e["client_id"]
 
+    def is_current_refresh(self, token, client_id):
+        """True for an unexpired, unused refresh token of this client (memory only)."""
+        if not isinstance(token, str) or not token:
+            return False
+        # Lock-free for the same reason as lookup_access.
+        e = self._refresh.get(hash_token(token))
+        return bool(e) and e["expires_at"] > self._now() and e["client_id"] == client_id and not e["rotated"]
+
     def refresh(self, token, client_id):
         """Rotate a refresh token. Returns a new pair or an {"error": ...} dict."""
         if not isinstance(token, str) or not token:
