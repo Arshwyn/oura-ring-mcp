@@ -67,3 +67,46 @@ def test_unknown_tokens_share_one_retry(main_module, monkeypatch):
     results = asyncio.run(run())
     assert [r is not None for r in results] == [False, True] * 4 + [False]
     assert len(threads) == 1 and len(calls) == 2
+
+
+def test_token_loaded_by_someone_else_after_the_first_lookup_is_accepted(main_module, monkeypatch):
+    gate, calls = threading.Event(), []
+    gate.set()
+    saved, stored = stored_token()
+    store = make_store(saved, gate, calls)
+    monkeypatch.setattr(main_module, "CONNECTOR_STORE", store)
+
+    def finish_load_first():
+        store.retry_load()
+        return False
+
+    monkeypatch.setattr(store, "load_pending", finish_load_first)
+
+    assert asyncio.run(main_module.BearerTokenVerifier().verify_token(stored)) is not None
+
+
+def test_waiting_requests_do_not_wait_for_the_recovery_write(main_module, monkeypatch):
+    read, write, calls, written = threading.Event(), threading.Event(), [], []
+    read.set()
+    saved, stored = stored_token()
+    store = make_store(saved, read, calls)
+
+    def slow_save(state):
+        assert write.wait(5)
+        written.append(state)
+
+    store._save_fn, store._persist = slow_save, True
+    monkeypatch.setattr(main_module, "CONNECTOR_STORE", store)
+
+    async def run():
+        verifier = main_module.BearerTokenVerifier()
+        results = await asyncio.wait_for(
+            asyncio.gather(verifier.verify_token(stored), verifier.verify_token("bad")), 1
+        )
+        assert results[0] is not None and results[1] is None
+        assert not written
+        write.set()
+        await verifier._store_retry
+
+    asyncio.run(run())
+    assert written[0]["access"] == saved["access"]
