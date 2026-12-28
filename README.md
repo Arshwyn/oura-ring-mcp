@@ -131,15 +131,16 @@ filesystem, a `/tmp` tmpfs, all capabilities dropped, `no-new-privileges`, and a
 volume.
 
 `BIND_ADDR` sets the host interface the published port is bound to. It does not
-change the address the app listens on inside the container. Unset (or empty), the
-port is published on all interfaces (IPv4 and IPv6), exactly as before. Set it to a specific LAN address
-(for example `192.0.2.10`) to allow LAN-only access to the host port. Set it to
-`127.0.0.1` when a TLS reverse proxy or tunnel runs on the same host and reaches
-the container through the host port on loopback. A loopback bind breaks any proxy
-or tunnel that reaches the container through the server's LAN address, because
-that address is no longer published. An IPv6 address must be written in brackets
-in compose (for example `[::1]`), or left unset; a `::` value is not recommended
-because it publishes on all IPv6 interfaces.
+change the address the app listens on inside the container. Unset (or empty),
+the port is published on all interfaces (IPv4 and IPv6), exactly as before. Set
+it to a specific LAN address (for example `192.0.2.10`) to allow LAN-only access
+to the host port. Set it to `127.0.0.1` when a TLS reverse proxy or tunnel runs
+on the same host and reaches the container through the host port on loopback. A
+loopback bind breaks any proxy or tunnel that reaches the container through the
+server's LAN address, because that address is no longer published. An IPv6
+address must be written in brackets in compose (for example `[::1]`), or left
+unset; a `::` value is not recommended because it publishes on all IPv6
+interfaces.
 
 Docker publishes ports with its own packet-filter rules, so a published port can
 be reachable even when the host firewall (iptables or ufw) appears to block it.
