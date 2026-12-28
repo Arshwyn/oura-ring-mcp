@@ -442,15 +442,18 @@ async def _complete_link(request: Request) -> JSONResponse:
             }
             resp = await client.post(OURA_TOKEN_URL, data=payload)
             if resp.status_code != 200:
+                print(f"/auth/callback token exchange failed: status {resp.status_code}, {summarize_token_error(resp)}")
                 return JSONResponse(
-                    {"error": f"Token exchange failed ({resp.status_code})", "detail": resp.text},
+                    {"error": f"Token exchange failed ({resp.status_code})"},
                     status_code=resp.status_code, headers=NO_STORE
                 )
             tokens = resp.json()
             save_tokens(tokens)
             return JSONResponse({"message": "Login Successful!"}, headers=NO_STORE)
         except Exception as e:
-            return JSONResponse({"error": f"Auth failed: {str(e)}"}, status_code=500, headers=NO_STORE)
+            # Type only: exception text can echo provider or request data.
+            print(f"/auth/callback failed: {type(e).__name__}")
+            return JSONResponse({"error": "Auth failed. Start again at /auth/login."}, status_code=500, headers=NO_STORE)
 
 # --- CLAUDE CONNECTOR OAUTH ROUTES ---
 # Real OAuth 2.1 + PKCE for the Claude-connector-facing flow. Dynamic client

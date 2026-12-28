@@ -251,7 +251,9 @@ including recovery after a failed token read.
   `state` valid for about 10 minutes and binds it to the browser with an
   HttpOnly, Secure, SameSite=Lax cookie. `/auth/callback` accepts the response
   only when the cookie and the `state` parameter match an unexpired, unused
-  value, and rejects anything else with a 400 before exchanging the code. Why:
+  value, and rejects anything else with a 400 before exchanging the code. A
+  failed exchange returns a generic message; the status and a capped, escaped
+  summary (or the error type) go to the server log. Why:
   the state alone ties a callback to the browser that started it, and the
   secret ensures only the owner can start a link that replaces the stored Oura
   tokens. Pending states are in memory, so a restart during linking just means
