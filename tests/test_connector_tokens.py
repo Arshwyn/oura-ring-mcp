@@ -280,3 +280,31 @@ def test_unparseable_row_is_not_retried_or_overwritten():
     s.issue("c1")
     assert s.refresh("nope", "c1") == {"error": "invalid_grant"}
     assert len(loads) == 1 and saved == []
+
+
+def test_reuse_logs_one_warning_without_token_material():
+    warnings = []
+    s = make(warnings=warnings)
+    client_id = "c\n" + "x" * 500
+    first = s.issue(client_id)
+    second = s.refresh(first["refresh_token"], client_id)
+    s.refresh(first["refresh_token"], client_id)
+    s.refresh(second["refresh_token"], client_id)
+    assert len(warnings) == 1
+    message = warnings[0]
+    assert message.startswith("Refresh token reuse detected")
+    assert repr("c\n" + "x" * 198 + "...") in message and "\n" not in message
+    for token in (first["refresh_token"], second["refresh_token"]):
+        assert token not in message and hash_token(token) not in message
+
+
+def test_rejected_refreshes_that_are_not_reuse_log_nothing():
+    warnings = []
+    c = Clock()
+    s = make(c, warnings=warnings)
+    out = s.issue("c1")
+    s.refresh("unknown", "c1")
+    s.refresh(out["refresh_token"], "c2")
+    c.t += 91 * 24 * 60 * 60
+    s.refresh(out["refresh_token"], "c1")
+    assert warnings == []

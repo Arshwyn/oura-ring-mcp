@@ -173,7 +173,8 @@ exchange returns an access token (valid 1 hour) and a refresh token (valid 90
 days). Presenting the refresh token with the same client credentials returns a
 new access token and a new refresh token; the old refresh token stops working
 (rotation) and the 90-day lifetime restarts on every refresh. Reusing an
-already-rotated refresh token is rejected and ends that session. A refresh
+already-rotated refresh token is rejected, ends that session and logs a warning
+starting `Refresh token reuse detected` (client ID only, no token). A refresh
 token only works for the client it was issued to. Errors are `invalid_client`,
 `invalid_request`, `invalid_grant`, `unsupported_grant_type` and
 `temporarily_unavailable` (see below), and token

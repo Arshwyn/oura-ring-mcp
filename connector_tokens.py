@@ -14,6 +14,7 @@ ACCESS_TOKEN_TTL_SECONDS = 60 * 60
 REFRESH_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60
 STATE_VERSION = 1
 LOAD_RETRY_SECONDS = 10
+LOG_FIELD_CAP = 200
 
 INVALID_GRANT = {"error": "invalid_grant"}
 # The stored state has not been read yet, so an unknown refresh token may be good.
@@ -186,6 +187,10 @@ class ConnectorTokenStore:
                 return dict(INVALID_GRANT)
             if e["rotated"]:
                 self._revoke_family(e["family"])
+                name = str(client_id)
+                if len(name) > LOG_FIELD_CAP:
+                    name = name[:LOG_FIELD_CAP] + "..."
+                self._warn(f"Refresh token reuse detected for client_id={name!r}; session revoked")
                 self._save()
                 return dict(INVALID_GRANT)
             e["rotated"] = True
