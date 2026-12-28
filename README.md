@@ -115,6 +115,10 @@ The base image is pinned to `python:3.11.18-slim-trixie` in the `Dockerfile`, an
 the `uv` image to `ghcr.io/astral-sh/uv:0.13.6`. Bumping either is a deliberate
 edit of the corresponding line followed by a rebuild.
 
+The image installs the exact dependency versions in `uv.lock`, the same ones the
+tests run against, and the build fails if the lock does not match
+`pyproject.toml`. After changing dependencies, run `uv lock` and commit the lock.
+
 The runtime image does not include `setuptools` or `wheel`; they are removed
 after the dependencies are installed.
 
