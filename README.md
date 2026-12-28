@@ -200,7 +200,9 @@ minutes); expired ones are dropped, at most 1000 are kept pending (oldest first
 out) and a `code_challenge` over 128 characters is rejected.
 
 If the read fails, the server logs a warning and retries at most once every 10
-seconds, when a token is checked, refreshed or issued. Until a read succeeds
+seconds, when a token is checked, refreshed or issued. The read times out after
+5 seconds. A token the server already holds in memory is accepted without
+waiting, and requests with unknown tokens share a single retry. Until a read succeeds
 nothing is written, so tokens issued meanwhile are in memory only, and refreshing
 a token the server does not have in memory returns 503
 `temporarily_unavailable` rather than `invalid_grant`, so the client keeps it.
