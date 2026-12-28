@@ -73,5 +73,5 @@ def test_refresh_exception_log_is_one_line(main_module, monkeypatch, capsys):
     assert "expired" in result["error"]
     output = capsys.readouterr().out
     lines = [line for line in output.split("\n") if "failed" in line or "forged" in line]
-    assert lines == [f"Token refresh failed: RuntimeError: {capped(main_module)!r}"]
+    assert lines == ["Token refresh failed: RuntimeError"]
     assert "\r" not in output

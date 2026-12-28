@@ -41,3 +41,28 @@ def test_second_401_is_logged_and_not_refreshed_again(main_module, monkeypatch, 
     assert request(main_module) == {"error": main_module.RECONNECT_MESSAGE}
     assert len(calls) == 2 and len(refreshes) == 1
     assert "Token retry failed: status 401" in capsys.readouterr().out
+
+
+def boom():
+    raise RuntimeError("upstream detail")
+
+
+@pytest.mark.parametrize("get,message", [
+    (lambda: types.SimpleNamespace(status_code=500, text="upstream detail"), "API Error 500"),
+    (boom, "Request to Oura failed"),
+])
+def test_failures_return_no_upstream_text(main_module, monkeypatch, capsys, get, message):
+    fake_oura(monkeypatch, main_module, get)
+    assert request(main_module) == {"error": message}
+    assert "upstream detail" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name,args", [("save_tokens", ({},)), ("load_tokens", ())])
+def test_token_row_errors_log_the_type_only(main_module, monkeypatch, capsys, name, args):
+    def table(_):
+        raise RuntimeError("upstream detail")
+
+    monkeypatch.setattr(main_module, "supabase", types.SimpleNamespace(table=table))
+    getattr(main_module, name)(*args)
+    output = capsys.readouterr().out
+    assert "RuntimeError" in output and "upstream detail" not in output
