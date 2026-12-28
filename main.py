@@ -471,7 +471,7 @@ async def login(request: Request):
         "response_type": "code",
         "client_id": CLIENT_ID,
         "redirect_uri": REDIRECT_URI,
-        "scope": "email personal daily heartrate workout enhanced_tag session spo2Daily",
+        "scope": "email personal daily heartrate workout enhanced_tag session spo2Daily ring_configuration",
         "state": state,
     })
     response = RedirectResponse(f"{OURA_AUTH_URL}?{params}", status_code=303, headers=NO_STORE)

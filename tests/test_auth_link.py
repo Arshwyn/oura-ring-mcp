@@ -1,3 +1,5 @@
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -292,3 +294,9 @@ def test_every_link_flow_response_carries_security_headers(
     assert r.status_code == status
     for name, value in REQUIRED_HEADERS.items():
         assert r.headers[name] == value, name
+
+
+def test_link_requests_the_ring_configuration_scope(client):
+    r, _ = start_flow(client)
+    scopes = parse_qs(urlsplit(r.headers["location"]).query)["scope"][0].split()
+    assert "ring_configuration" in scopes
