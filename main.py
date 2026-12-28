@@ -7,6 +7,7 @@ import secrets
 import hashlib
 import base64
 import hmac
+from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, JSONResponse, HTMLResponse, Response
 from starlette.routing import Route
@@ -377,7 +378,7 @@ async def read_login_form(request: Request):
 
 @mcp.custom_route("/auth/login", methods=["GET", "POST"])
 async def login(request: Request):
-    if request.method == "GET":
+    if request.method in ("GET", "HEAD"):  # HEAD is added to every GET route
         return HTMLResponse(LOGIN_FORM, headers=NO_STORE)
     try:
         form = await read_login_form(request)
@@ -608,6 +609,30 @@ async def health_check(request: Request):
     })
 
 
+class AuthSecurityHeadersMiddleware:
+    """Put the security headers on every /auth response, including the 404, 405
+    and redirect responses the framework generates without reaching a route.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] != "http" or not (path == "/auth" or path.startswith("/auth/")):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in NO_STORE.items():
+                    headers[name] = value
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 class RequestLoggingMiddleware:
     """Blanket method+path request trace, from the start rather than added
     as a later debugging escalation. Deliberately logs nothing else --
@@ -637,6 +662,8 @@ class RequestLoggingMiddleware:
 # request, returning 401 + a WWW-Authenticate header pointing at
 # /.well-known/oauth-protected-resource on failure.
 app = mcp.http_app(path="/", transport="http", stateless_http=True)
+
+app.add_middleware(AuthSecurityHeadersMiddleware)
 
 app.add_middleware(RequestLoggingMiddleware)
 

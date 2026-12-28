@@ -258,6 +258,8 @@ including recovery after a failed token read.
   secret ensures only the owner can start a link that replaces the stored Oura
   tokens. Pending states are in memory, so a restart during linking just means
   starting again. Serve the server over HTTPS (the cookie is Secure).
+- Every `/auth` response, errors and redirects included, carries `no-store`,
+  anti-framing, `nosniff` and `no-referrer` headers.
 - Clients that share one client ID and secret cannot be revoked independently.
   Revoking one means rotating the shared secret, which signs out both. Removing
   a callback from `MCP_REDIRECT_URIS` only stops new authorisations; existing
