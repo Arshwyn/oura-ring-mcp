@@ -21,6 +21,7 @@ def _validate(uri, var):
     try:
         parts = urlsplit(uri)
         host = parts.hostname
+        parts.port  # raises ValueError when non-numeric or out of range
         has_userinfo = parts.username is not None or parts.password is not None
     except ValueError:
         raise ValueError(f"{var}: entry is not a valid URL") from None
