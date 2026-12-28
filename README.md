@@ -141,6 +141,11 @@ that address is no longer published. An IPv6 address must be written in brackets
 in compose (for example `[::1]`), or left unset; a `::` value is not recommended
 because it publishes on all IPv6 interfaces.
 
+Docker publishes ports with its own packet-filter rules, so a published port can
+be reachable even when the host firewall (iptables or ufw) appears to block it.
+This applies to a LAN-address `BIND_ADDR` as much as to the default, so restrict
+access with the bind address or a firewall upstream of the host.
+
 ## Connect Claude
 
 In Claude, add a custom connector:
