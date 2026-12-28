@@ -647,7 +647,8 @@ class RequestLoggingMiddleware:
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
-            print(f"{datetime.now(timezone.utc).isoformat()} {scope['method']} {scope['path']}")
+            # The path is caller-controlled: cap it, and repr() escapes control characters.
+            print(f"{datetime.now(timezone.utc).isoformat()} {cap_text(scope['method'])} {cap_text(scope['path'])!r}")
         await self.app(scope, receive, send)
 
 
