@@ -55,6 +55,7 @@ supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 # Requests can be waiting on the connector state read, so it gets its own client
 # that gives up quickly (the store retries later). Writes keep the defaults.
 STORE_READ_TIMEOUT_SECONDS = 5
+STORE_READ_POLL_SECONDS = 0.05
 store_reader: Client = create_client(
     SUPABASE_URL, SUPABASE_KEY,
     options=ClientOptions(
@@ -295,8 +296,13 @@ class BearerTokenVerifier(TokenVerifier):
         if CONNECTOR_STORE.load_pending():
             retry = self._retry_store_load()
             if not known:
-                await asyncio.shield(retry)  # one caller leaving must not cancel it
-                known = CONNECTOR_STORE.lookup_access(token) is not None
+                # Wait for the read only: the write that follows it can be slow.
+                # asyncio.wait never cancels the retry that other callers share.
+                while CONNECTOR_STORE.load_pending() and not retry.done():
+                    await asyncio.wait([retry], timeout=STORE_READ_POLL_SECONDS)
+        if not known:
+            # Look again: the stored state may have arrived since the first look.
+            known = CONNECTOR_STORE.lookup_access(token) is not None
         if not known:
             return None
         return AccessToken(token=token, client_id=MCP_CLIENT_ID, scopes=[])
