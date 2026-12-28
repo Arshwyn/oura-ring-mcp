@@ -677,6 +677,27 @@ class AuthSecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
+class McpAllowHeaderMiddleware:
+    """Every 405 at the MCP endpoint names POST, the only method it serves. The
+    framework otherwise builds Allow from whichever route matched the path first.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] != "/":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_allow(message):
+            if message["type"] == "http.response.start" and message["status"] == 405:
+                MutableHeaders(scope=message)["Allow"] = "POST"
+            await send(message)
+
+        await self.app(scope, receive, send_with_allow)
+
+
 class RequestLoggingMiddleware:
     """Blanket method+path request trace, from the start rather than added
     as a later debugging escalation. Deliberately logs nothing else --
@@ -709,6 +730,8 @@ class RequestLoggingMiddleware:
 app = mcp.http_app(path="/", transport="http", stateless_http=True)
 
 app.add_middleware(AuthSecurityHeadersMiddleware)
+
+app.add_middleware(McpAllowHeaderMiddleware)
 
 app.add_middleware(RequestLoggingMiddleware)
 
