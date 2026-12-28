@@ -210,6 +210,18 @@ async def refresh_access_token(refresh_token):
         save_tokens(new_tokens)
         return new_tokens.get("access_token")
 
+# Oura refresh tokens are single use, so only one refresh may run at a time.
+REFRESH_LOCK = asyncio.Lock()
+
+async def renew_access_token(used_token):
+    """Return a token to replace used_token, refreshing only if nobody else has."""
+    async with REFRESH_LOCK:
+        tokens = load_tokens() or {}
+        current = tokens.get("access_token")
+        if current and current != used_token:
+            return current
+        return await refresh_access_token(tokens["refresh_token"])
+
 async def get_valid_token():
     tokens = load_tokens()
     if not tokens or not tokens.get("access_token"):
@@ -274,7 +286,7 @@ async def make_oura_request(endpoint: str, params: dict = None):
                 if tokens and "refresh_token" in tokens:
                     stage = "refresh"
                     try:
-                        new_token = await refresh_access_token(tokens["refresh_token"])
+                        new_token = await renew_access_token(token)
                         headers["Authorization"] = f"Bearer {new_token}"
                         stage = "retry"
                         resp = await client.get(url, headers=headers, params=params)

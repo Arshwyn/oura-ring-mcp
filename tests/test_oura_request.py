@@ -148,3 +148,39 @@ def test_network_error_on_the_retry_does_not_read_as_expired(main_module, monkey
     monkeypatch.setattr(main_module, "REFUSED_AFTER_REFRESH", {})
 
     assert request(main_module) == {"error": main_module.REQUEST_FAILED_MESSAGE}
+
+
+def test_concurrent_calls_share_one_refresh(main_module, monkeypatch):
+    row = {"access_token": "old", "refresh_token": "r1"}
+    refreshes = []
+
+    class Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def get(self, url, headers=None, params=None):
+            sent = headers["Authorization"]
+            await asyncio.sleep(0.01)
+            if sent == "Bearer old":
+                return types.SimpleNamespace(status_code=401, text="")
+            return types.SimpleNamespace(status_code=200, json=lambda: {"ok": True})
+
+    async def refresh(token):
+        refreshes.append(token)
+        await asyncio.sleep(0.05)
+        row.update(access_token="new", refresh_token="r2")
+        return "new"
+
+    monkeypatch.setattr(main_module, "httpx", types.SimpleNamespace(AsyncClient=Client))
+    monkeypatch.setattr(main_module, "load_tokens", lambda: dict(row))
+    monkeypatch.setattr(main_module, "refresh_access_token", refresh)
+    monkeypatch.setattr(main_module, "REFRESH_LOCK", asyncio.Lock(), raising=False)
+
+    async def both():
+        return await asyncio.gather(*[main_module.make_oura_request("personal_info") for _ in range(2)])
+
+    assert asyncio.run(both()) == [{"ok": True}, {"ok": True}]
+    assert refreshes == ["r1"]
