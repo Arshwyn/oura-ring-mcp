@@ -308,3 +308,17 @@ def test_rejected_refreshes_that_are_not_reuse_log_nothing():
     c.t += 91 * 24 * 60 * 60
     s.refresh(out["refresh_token"], "c1")
     assert warnings == []
+
+
+def test_is_current_refresh():
+    now = [1_000.0]
+    store = ConnectorTokenStore(now=lambda: now[0], refresh_ttl=100, warn=lambda m: None)
+    first = store.issue("a")["refresh_token"]
+    assert store.is_current_refresh(first, "a")
+    for token, client_id in [(first, "b"), ("unknown", "a"), ("", "a"), (None, "a")]:
+        assert not store.is_current_refresh(token, client_id)
+    second = store.refresh(first, "a")["refresh_token"]
+    assert not store.is_current_refresh(first, "a")
+    assert store.is_current_refresh(second, "a")
+    now[0] += 100
+    assert not store.is_current_refresh(second, "a")
