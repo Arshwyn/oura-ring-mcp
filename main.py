@@ -78,6 +78,11 @@ MCP_REDIRECT_URIS_ALLOWED = parse_mcp_redirect_uris(
 )
 
 AUTH_CODE_TTL_SECONDS = 5 * 60
+# Bounds what unfinished sign-ins can hold in memory. Real use has a handful
+# pending; the oldest is dropped first so a flood cannot block new sign-ins.
+MAX_PENDING_AUTH_CODES = 1000
+# RFC 7636 verifiers and challenges are at most 128 characters.
+MAX_CODE_CHALLENGE_LENGTH = 128
 
 # Authorization codes are short-lived and stay in memory. Connector access and
 # refresh tokens (hashes only) are persisted -- see CONNECTOR_STORE below.
@@ -486,6 +491,14 @@ async def register_client(request: Request):
         status_code=400,
     )
 
+def purge_auth_codes():
+    """Drop expired codes, then the oldest until there is room for one more."""
+    now = time.time()
+    for code in [c for c, entry in AUTH_CODES.items() if entry["expires_at"] < now]:
+        del AUTH_CODES[code]
+    while len(AUTH_CODES) >= MAX_PENDING_AUTH_CODES:
+        del AUTH_CODES[next(iter(AUTH_CODES))]
+
 @mcp.custom_route("/oauth/authorize", methods=["GET"])
 async def oauth_authorize(request: Request):
     client_id = request.query_params.get("client_id")
@@ -515,6 +528,14 @@ async def oauth_authorize(request: Request):
             status_code=400,
         )
 
+    if code_challenge and len(code_challenge) > MAX_CODE_CHALLENGE_LENGTH:
+        print("/oauth/authorize rejected: code_challenge too long")
+        return JSONResponse(
+            {"error": "invalid_request", "error_description": "code_challenge is too long"},
+            status_code=400,
+        )
+
+    purge_auth_codes()
     code = secrets.token_hex(32)
     AUTH_CODES[code] = {
         "redirect_uri": redirect_uri,
