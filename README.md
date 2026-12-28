@@ -175,17 +175,26 @@ new access token and a new refresh token; the old refresh token stops working
 (rotation) and the 90-day lifetime restarts on every refresh. Reusing an
 already-rotated refresh token is rejected and ends that session. A refresh
 token only works for the client it was issued to. Errors are `invalid_client`,
-`invalid_request`, `invalid_grant` and `unsupported_grant_type`, and token
+`invalid_request`, `invalid_grant`, `unsupported_grant_type` and
+`temporarily_unavailable` (see below), and token
 responses are sent with `Cache-Control: no-store`. A connector that supports
 refresh therefore stays signed in without manual reconnects.
 
 Only SHA-256 hashes of access and refresh tokens are stored, in the
 `oura_connector_tokens` row of the existing `auth_store` table, so restarts and
 redeploys keep sessions. Raw tokens are never stored or logged. The state is
-read once at startup; token checks use memory. Authorization codes stay in
-memory (5 minutes). If Supabase cannot be read or written, the server logs a
-warning and keeps working with in-memory tokens, so a restart then requires
-reconnecting. A stored value that cannot be parsed is left untouched.
+read at startup; token checks use memory. Authorization codes stay in memory (5
+minutes).
+
+If the read fails, the server logs a warning and retries at most once every 10
+seconds, when a token is checked, refreshed or issued. Until a read succeeds
+nothing is written, so tokens issued meanwhile are in memory only, and refreshing
+a token the server does not have in memory returns 503
+`temporarily_unavailable` rather than `invalid_grant`, so the client keeps it.
+Once read, stored and new tokens are merged and saved. If a write fails, the
+server logs a warning and keeps working in memory, so a restart may then require
+reconnecting. A stored value that cannot be parsed is left untouched and not
+retried.
 
 Why Supabase and not a file: the container has a read-only root filesystem and
 no volume, and Supabase is already required, so reusing `auth_store` needs no
@@ -209,7 +218,8 @@ uv run --group dev pytest
 
 The tests cover the token store, the token endpoint, a no-network app smoke
 check (401 challenge, tool list, code and refresh flow) and the stateless
-transport (restart, tool calls without a session, auth on every request).
+transport (restart, tool calls without a session, auth on every request),
+including recovery after a failed token read.
 
 ## Security notes
 

@@ -1,3 +1,5 @@
+import time
+
 from connector_tokens import ConnectorTokenStore
 from oauth_token import NO_STORE_HEADERS, client_authenticated, handle_refresh_grant, token_response
 
@@ -54,3 +56,23 @@ def test_token_response_includes_refresh_token():
 
 def test_no_store_headers():
     assert NO_STORE_HEADERS["Cache-Control"] == "no-store"
+
+
+def test_unread_store_gives_503_until_recovered():
+    state = {}
+    stored = ConnectorTokenStore(save=state.update).issue(ID)
+
+    broken = [True]
+
+    def load():
+        if broken[0]:
+            raise RuntimeError("down")
+        return state
+
+    now = [time.time()]
+    store = ConnectorTokenStore(load=load, save=lambda s: None, now=lambda: now[0], warn=lambda m: None)
+    status, body, _ = call(store, stored["refresh_token"])
+    assert (status, body) == (503, {"error": "temporarily_unavailable"})
+    broken[0] = False
+    now[0] += 10
+    assert call(store, stored["refresh_token"])[0] == 200

@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from connector_tokens import ConnectorTokenStore, hash_token
 
 
@@ -172,3 +174,109 @@ def test_save_failure_warns_and_works():
     out = s.issue("c1")
     assert s.lookup_access(out["access_token"]) == "c1"
     assert len(warnings) == 1 and "secret-detail" not in warnings[0]
+
+
+class FlakyBackend(Backend):
+    def __init__(self):
+        super().__init__()
+        self.fail = False
+        self.loads = 0
+        self.saves = 0
+
+    def load(self):
+        self.loads += 1
+        if self.fail:
+            raise RuntimeError("secret-detail")
+        return super().load()
+
+    def save(self, state):
+        self.saves += 1
+        super().save(state)
+
+
+def outage():
+    """A stored session, then a new store whose first read fails."""
+    b = FlakyBackend()
+    c = Clock()
+    stored = make(c, b).issue("c1")
+    b.fail = True
+    b.saves = 0
+    warnings = []
+    s = make(c, b, warnings)
+    return b, c, s, stored, warnings
+
+
+def test_late_load_restores_stored_and_keeps_new_tokens():
+    b, c, s, stored, warnings = outage()
+    assert s.lookup_access(stored["access_token"]) is None
+    minted = s.issue("c1")
+    b.fail = False
+    c.t += 10
+    assert s.load_pending()
+    s.retry_load()
+    assert not s.load_pending()
+    for out in (stored, minted):
+        assert s.lookup_access(out["access_token"]) == "c1"
+        assert hash_token(out["access_token"]) in b.text
+        assert hash_token(out["refresh_token"]) in b.text
+    assert s.refresh(stored["refresh_token"], "c1")["access_token"]
+    assert s.refresh(minted["refresh_token"], "c1")["access_token"]
+    assert all("secret-detail" not in w for w in warnings)
+
+
+@pytest.mark.parametrize("trigger", ["issue", "refresh"])
+def test_issue_and_refresh_retry_the_load(trigger):
+    b, c, s, stored, _ = outage()
+    b.fail = False
+    c.t += 10
+    if trigger == "issue":
+        s.issue("c1")
+        assert s.lookup_access(stored["access_token"]) == "c1"
+    else:
+        assert s.refresh(stored["refresh_token"], "c1")["access_token"]
+
+
+def test_no_save_and_rate_limited_loads_while_unread():
+    b, c, s, stored, warnings = outage()
+    b.loads = 0
+    minted = s.issue("c1")
+    s.refresh(minted["refresh_token"], "c1")
+    assert s.refresh(stored["refresh_token"], "c1") == {"error": "temporarily_unavailable"}
+    assert b.loads == 0 and not s.load_pending()
+    c.t += 10
+    for _ in range(3):
+        s.retry_load()
+        s.issue("c1")
+    assert b.loads == 1
+    c.t += 10
+    s.issue("c1")
+    assert b.loads == 2
+    assert b.saves == 0
+    assert len(warnings) == 1
+
+
+def test_revoke_all_while_unread_is_not_undone():
+    b, c, s, stored, _ = outage()
+    s.revoke_all()
+    b.fail = False
+    c.t += 10
+    s.retry_load()
+    assert s.lookup_access(stored["access_token"]) is None
+    assert json.loads(b.text)["access"] == {}
+
+
+def test_unparseable_row_is_not_retried_or_overwritten():
+    c = Clock()
+    loads, saved = [], []
+
+    def load():
+        loads.append(1)
+        return {"access": "x"}
+
+    s = ConnectorTokenStore(load=load, save=saved.append, now=c, warn=lambda m: None)
+    c.t += 100
+    assert not s.load_pending()
+    s.retry_load()
+    s.issue("c1")
+    assert s.refresh("nope", "c1") == {"error": "invalid_grant"}
+    assert len(loads) == 1 and saved == []
