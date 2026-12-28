@@ -397,18 +397,19 @@ NO_STORE = {
     "Referrer-Policy": "no-referrer",
 }
 
-# Far above what the one-field form needs, far below anything worth buffering.
+# Far above what the login and token forms need, far below anything worth buffering.
 MAX_LOGIN_BODY_BYTES = 8 * 1024
+MAX_TOKEN_BODY_BYTES = 8 * 1024
 
-async def read_login_form(request: Request):
-    """Parse the login form, or return None once the body exceeds the cap."""
+async def read_capped_form(request: Request, limit: int):
+    """Parse a form body, or return None once it exceeds the limit."""
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > MAX_LOGIN_BODY_BYTES:
+    if declared.isdigit() and int(declared) > limit:
         return None
     body = bytearray()
     async for chunk in request.stream():  # also bounds bodies sent without a length
         body += chunk
-        if len(body) > MAX_LOGIN_BODY_BYTES:
+        if len(body) > limit:
             return None
 
     async def replay():
@@ -421,7 +422,7 @@ async def login(request: Request):
     if request.method in ("GET", "HEAD"):  # HEAD is added to every GET route
         return HTMLResponse(LOGIN_FORM, headers=NO_STORE)
     try:
-        form = await read_login_form(request)
+        form = await read_capped_form(request, MAX_LOGIN_BODY_BYTES)
     except Exception:
         return HTMLResponse("Invalid request.", status_code=400, headers=NO_STORE)
     if form is None:
@@ -604,7 +605,12 @@ async def oauth_token(request: Request):
     # Starlette's request.form() parses application/x-www-form-urlencoded
     # (what Claude sends for both the initial exchange and any retry)
     # without needing a separate parser registered, unlike some frameworks.
-    form = await request.form()
+    try:
+        form = await read_capped_form(request, MAX_TOKEN_BODY_BYTES)
+    except Exception:
+        return JSONResponse({"error": "invalid_request"}, status_code=400, headers=NO_STORE_HEADERS)
+    if form is None:
+        return JSONResponse({"error": "invalid_request"}, status_code=413, headers=NO_STORE_HEADERS)
     grant_type = form.get("grant_type")
     code = form.get("code")
     redirect_uri = form.get("redirect_uri")
