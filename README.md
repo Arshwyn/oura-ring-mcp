@@ -183,7 +183,9 @@ deliberate choice. The exact-match list keeps open-redirect risk closed: a
    at it.
 
 If a data tool reports that Oura did not allow the request, the link lacks a
-permission (named when Oura names it): link again at `/auth/login`. The message
+permission (named when Oura names it; otherwise the link may also have
+expired): link again at `/auth/login`. An endpoint that refused a freshly
+refreshed token does not cause another refresh for 5 minutes. The message
 that the connection has expired means the token could not be refreshed.
 
 ## Connector tokens and persistence

@@ -40,10 +40,10 @@ def test_second_401_is_logged_and_not_refreshed_again(main_module, monkeypatch, 
 
     monkeypatch.setattr(main_module, "REFUSED_AFTER_REFRESH", {})
     monkeypatch.setattr(main_module, "load_tokens", lambda: {"access_token": "new" if refreshes else "a", "refresh_token": "r"})
-    assert request(main_module) == {"error": main_module.permission_message()}
+    assert request(main_module) == {"error": main_module.REFUSED_MESSAGE}
     assert len(calls) == 2 and len(refreshes) == 1
-    # the same fresh token is not refreshed again for this endpoint
-    assert request(main_module) == {"error": main_module.permission_message()}
+    # this endpoint does not refresh again for a while
+    assert request(main_module) == {"error": main_module.REFUSED_MESSAGE}
     assert len(calls) == 3 and len(refreshes) == 1
     assert "Token retry failed: status 401" in capsys.readouterr().out
 
@@ -93,3 +93,30 @@ def test_forbidden_is_not_reported_as_expired(main_module, monkeypatch):
     fake_oura(monkeypatch, main_module, lambda: types.SimpleNamespace(status_code=403, text="upstream detail"))
     error = request(main_module)["error"]
     assert "403" in error and "upstream detail" not in error
+
+
+def test_refused_endpoints_do_not_keep_each_other_refreshing(main_module, monkeypatch):
+    refreshes = []
+
+    async def refresh(_):
+        refreshes.append(1)
+        return f"token-{len(refreshes)}"
+
+    fake_oura(monkeypatch, main_module, lambda: types.SimpleNamespace(status_code=401, text=""))
+    monkeypatch.setattr(main_module, "refresh_access_token", refresh)
+    monkeypatch.setattr(main_module, "REFUSED_AFTER_REFRESH", {})
+    monkeypatch.setattr(
+        main_module, "load_tokens",
+        lambda: {"access_token": f"token-{len(refreshes)}", "refresh_token": "r"},
+    )
+
+    def call(endpoint):
+        return asyncio.run(main_module.make_oura_request(endpoint))["error"]
+
+    for endpoint in ["a", "b"] * 3:
+        assert call(endpoint) == main_module.REFUSED_MESSAGE
+    assert len(refreshes) == 2
+
+    main_module.REFUSED_AFTER_REFRESH["a"] = 0  # the window has passed
+    call("a")
+    assert len(refreshes) == 3
