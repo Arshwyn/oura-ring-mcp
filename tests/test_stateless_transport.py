@@ -129,3 +129,30 @@ def test_endpoints_recover_after_failed_load(client, main_module, monkeypatch):
     # verifying the access token is enough to trigger the retry
     assert rpc(client, stored["access_token"]).status_code == 200
     assert client.post("/oauth/token", data=refresh).status_code == 200
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize("authorization", [None, "Basic dXNlcjpwYXNz", "Bearer not-a-token"])
+def test_get_and_head_challenge_like_post(client, method, authorization):
+    headers = {"Accept": ACCEPT}
+    if authorization:
+        headers["Authorization"] = authorization
+    post = client.post("/", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=headers)
+    r = client.request(method, "/", headers=headers)
+    assert r.status_code == post.status_code == 401
+    assert "resource_metadata" in r.headers["www-authenticate"]
+    assert r.headers["www-authenticate"] == post.headers["www-authenticate"]
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_authenticated_get_and_head_are_not_allowed(client, main_module, method):
+    token = main_module.CONNECTOR_STORE.issue("test-client")["access_token"]
+    r = client.request(method, "/", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 405
+    assert r.headers["allow"] == "POST"
+
+
+def test_unauthenticated_delete_is_challenged(client):
+    r = client.delete("/")
+    assert r.status_code == 401
+    assert "resource_metadata" in r.headers["www-authenticate"]
