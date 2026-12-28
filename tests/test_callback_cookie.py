@@ -40,8 +40,8 @@ def assert_cookie_expired(response):
 @pytest.mark.parametrize("params,oura,status,body", [
     ({}, {}, 400, {"error": "No code received"}),
     ({"code": "c"}, {}, 200, {"message": "Login Successful!"}),
-    ({"code": "c"}, {"status": 403}, 403, {"error": "Token exchange failed (403)", "detail": "nope"}),
-    ({"code": "c"}, {"error": RuntimeError("boom")}, 500, {"error": "Auth failed: boom"}),
+    ({"code": "c"}, {"status": 403}, 403, {"error": "Token exchange failed (403)"}),
+    ({"code": "c"}, {"error": RuntimeError("boom")}, 500, {"error": "Auth failed. Start again at /auth/login."}),
 ])
 def test_callback_expires_state_cookie(client, main_module, monkeypatch, params, oura, status, body):
     fake_oura(monkeypatch, main_module, **oura)
