@@ -39,6 +39,11 @@ SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
 OURA_AUTH_URL = "https://cloud.ouraring.com/oauth/authorize"
+# The scopes in Oura's published API specification.
+OURA_PUBLISHED_SCOPES = ("email", "personal", "daily", "heartrate", "workout", "tag", "session", "spo2", "heart_health")
+# Not published, but the API asks for them by name (ring configuration, resilience).
+# The login form can leave them out in case Oura refuses them.
+OURA_UNPUBLISHED_SCOPES = ("ring_configuration", "stress")
 OURA_TOKEN_URL = "https://api.ouraring.com/oauth/token"
 OURA_BASE_URL = "https://api.ouraring.com/v2/usercollection"
 
@@ -409,6 +414,7 @@ LOGIN_FORM = """<!doctype html>
 <body><form method="post" action="/auth/login">
 <label>Connector secret <input type="password" name="secret" autocomplete="current-password" autofocus></label>
 <button type="submit">Continue</button>
+<p><label><input type="checkbox" name="published_only"> Only ask for Oura's published permissions (use this if Oura refuses the request)</label></p>
 </form></body></html>"""
 
 NO_STORE = {
@@ -466,12 +472,15 @@ async def login(request: Request):
         with WRONG_SECRET_GATE.hold():
             await asyncio.sleep(WRONG_SECRET_DELAY_SECONDS)
         return HTMLResponse("Invalid secret.", status_code=403, headers=NO_STORE)
+    scopes = OURA_PUBLISHED_SCOPES
+    if not form.get("published_only"):
+        scopes += OURA_UNPUBLISHED_SCOPES
     state = LINK_STATES.issue()
     params = urlencode({
         "response_type": "code",
         "client_id": CLIENT_ID,
         "redirect_uri": REDIRECT_URI,
-        "scope": "email personal daily heartrate workout tag session spo2 ring_configuration",
+        "scope": " ".join(scopes),
         "state": state,
     })
     response = RedirectResponse(f"{OURA_AUTH_URL}?{params}", status_code=303, headers=NO_STORE)
@@ -498,6 +507,15 @@ async def _complete_link(request: Request) -> JSONResponse:
             status_code=400, headers=NO_STORE,
         )
     code = request.query_params.get("code")
+    refusal = request.query_params.get("error")
+    if refusal and not code:
+        known = refusal if refusal in OAUTH_ERROR_CODES else "<unrecognized>"
+        print(f"/auth/callback refused by Oura: error={known!r}")
+        return JSONResponse(
+            {"error": "Oura refused the authorization; the existing link is unchanged. Start again at "
+                      "/auth/login, ticking the published-permissions box if it was refused for a permission."},
+            status_code=400, headers=NO_STORE,
+        )
     if not code:
         return JSONResponse({"error": "No code received"}, status_code=400, headers=NO_STORE)
 
