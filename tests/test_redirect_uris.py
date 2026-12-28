@@ -141,3 +141,23 @@ def test_invalid_entries_fail(uri, problem, var):
     assert problem in message
     assert SENTINEL not in message
     assert ("MCP_REDIRECT_URI:" if var == "single" else "MCP_REDIRECT_URIS:") in message
+
+
+@pytest.mark.parametrize("uri", [
+    "https://client.example.com:abc/cb",
+    "https://client.example.com:70000/cb",
+])
+@pytest.mark.parametrize("var", ["single", "multi"])
+def test_invalid_port_fails(uri, var):
+    args = (uri, None) if var == "single" else (None, uri)
+    name = "MCP_REDIRECT_URI:" if var == "single" else "MCP_REDIRECT_URIS:"
+    with pytest.raises(ValueError, match=name):
+        parse_mcp_redirect_uris(*args)
+
+
+@pytest.mark.parametrize("uri", [
+    "https://client.example.com/cb",
+    "https://client.example.com:8443/cb",
+])
+def test_valid_or_absent_port_accepted(uri):
+    assert parse_mcp_redirect_uris(uri, None) == {uri}
