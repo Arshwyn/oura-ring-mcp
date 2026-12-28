@@ -245,6 +245,8 @@ def missing_scope_message(resp):
     print(f"Oura request refused: {message}")
     return message
 
+REQUEST_FAILED_MESSAGE = "Request to Oura failed"
+
 async def make_oura_request(endpoint: str, params: dict = None):
     token = await get_valid_token()
     if not token:
@@ -288,7 +290,10 @@ async def make_oura_request(endpoint: str, params: dict = None):
                             print(f"Token {stage} failed: {type(e).__name__}, status {e.status_code}, {e.summary}")
                         else:
                             print(f"Token {stage} failed: {type(e).__name__}")
-                        return {"error": RECONNECT_MESSAGE}
+                        # Only Oura rejecting the refresh token means the link is gone.
+                        if stage == "refresh" and isinstance(e, TokenRefreshError) and e.status_code in (400, 401):
+                            return {"error": RECONNECT_MESSAGE}
+                        return {"error": REQUEST_FAILED_MESSAGE}
                 else:
                     return {"error": "No refresh token available. Please visit /auth/login to authenticate again."}
 
@@ -301,7 +306,7 @@ async def make_oura_request(endpoint: str, params: dict = None):
             return resp.json()
         except Exception as e:
             print(f"Oura request failed: {type(e).__name__}")
-            return {"error": "Request to Oura failed"}
+            return {"error": REQUEST_FAILED_MESSAGE}
 
 
 # --- CLAUDE CONNECTOR AUTH (bearer-token verification for the MCP transport) ---

@@ -120,3 +120,31 @@ def test_refused_endpoints_do_not_keep_each_other_refreshing(main_module, monkey
     main_module.REFUSED_AFTER_REFRESH["a"] = 0  # the window has passed
     call("a")
     assert len(refreshes) == 3
+
+
+@pytest.mark.parametrize("status,expired", [(400, True), (401, True), (429, False), (500, False), (None, False)])
+def test_only_a_rejected_refresh_token_reads_as_expired(main_module, monkeypatch, status, expired):
+    async def refresh(_):
+        if status is None:
+            raise OSError("network")
+        raise main_module.TokenRefreshError(status, "summary")
+
+    fake_oura(monkeypatch, main_module, lambda: types.SimpleNamespace(status_code=401, text=""))
+    monkeypatch.setattr(main_module, "refresh_access_token", refresh)
+    monkeypatch.setattr(main_module, "REFUSED_AFTER_REFRESH", {})
+
+    expected = main_module.RECONNECT_MESSAGE if expired else main_module.REQUEST_FAILED_MESSAGE
+    assert request(main_module) == {"error": expected}
+
+
+def test_network_error_on_the_retry_does_not_read_as_expired(main_module, monkeypatch):
+    responses = [types.SimpleNamespace(status_code=401, text="")]
+
+    async def refresh(_):
+        return "new"
+
+    fake_oura(monkeypatch, main_module, lambda: responses.pop())  # the retry raises
+    monkeypatch.setattr(main_module, "refresh_access_token", refresh)
+    monkeypatch.setattr(main_module, "REFUSED_AFTER_REFRESH", {})
+
+    assert request(main_module) == {"error": main_module.REQUEST_FAILED_MESSAGE}
