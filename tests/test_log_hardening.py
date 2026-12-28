@@ -70,7 +70,7 @@ def test_refresh_exception_log_is_one_line(main_module, monkeypatch, capsys):
 
     result = asyncio.run(main_module.make_oura_request("personal_info"))
 
-    assert "expired" in result["error"]
+    assert result["error"] == main_module.REQUEST_FAILED_MESSAGE
     output = capsys.readouterr().out
     lines = [line for line in output.split("\n") if "failed" in line or "forged" in line]
     assert lines == ["Token refresh failed: RuntimeError"]
