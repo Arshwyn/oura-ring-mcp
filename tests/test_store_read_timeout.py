@@ -29,6 +29,7 @@ def store_reader_options(monkeypatch, fake_db):
 def test_store_read_gives_up_quickly_and_does_not_retry(main_module, fake_db, monkeypatch):
     options = store_reader_options(monkeypatch, fake_db)
     assert options.postgrest_client_timeout == main_module.STORE_READ_TIMEOUT_SECONDS == 5
+    assert options.postgrest_client_retry is False
     options.postgrest_client_timeout = 1  # keep the test fast; whole seconds only
     requests, release = [], threading.Event()
 
