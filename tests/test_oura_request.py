@@ -1,6 +1,7 @@
 import asyncio
 import types
 
+import httpx
 import pytest
 
 
@@ -184,3 +185,50 @@ def test_concurrent_calls_share_one_refresh(main_module, monkeypatch):
 
     assert asyncio.run(both()) == [{"ok": True}, {"ok": True}]
     assert refreshes == ["r1"]
+
+
+def test_relink_is_not_overwritten_by_a_refresh_in_flight(main_module, monkeypatch):
+    row = {"access_token": "old", "refresh_token": "r1"}
+    real_client = httpx.AsyncClient
+
+    async def run():
+        refreshing = asyncio.Event()
+
+        class Client:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                return False
+
+            async def get(self, url, headers=None, params=None):
+                status = 401 if headers["Authorization"] == "Bearer old" else 200
+                return types.SimpleNamespace(status_code=status, text="", json=lambda: {"ok": True})
+
+            async def post(self, url, data=None):
+                name = "relinked"
+                if data["grant_type"] == "refresh_token":
+                    refreshing.set()
+                    await asyncio.sleep(0.05)
+                    name = "refreshed"
+                body = {"access_token": name, "refresh_token": name}
+                return types.SimpleNamespace(status_code=200, json=lambda: body)
+
+        monkeypatch.setattr(main_module, "httpx", types.SimpleNamespace(AsyncClient=Client))
+        monkeypatch.setattr(main_module, "load_tokens", lambda: dict(row))
+        monkeypatch.setattr(main_module, "save_tokens", row.update)
+        monkeypatch.setattr(main_module, "REFRESH_LOCK", asyncio.Lock())
+        state = main_module.LINK_STATES.issue()
+        transport = httpx.ASGITransport(app=main_module.app)
+        async with real_client(transport=transport, base_url="https://mcp.example.test") as browser:
+            call = asyncio.ensure_future(main_module.make_oura_request("personal_info"))
+            await refreshing.wait()
+            linked = await browser.get(
+                "/auth/callback", params={"code": "c", "state": state},
+                headers={"cookie": f"{main_module.COOKIE_NAME}={state}"},
+            )
+            await call
+        assert linked.status_code == 200
+
+    asyncio.run(run())
+    assert row == {"access_token": "relinked", "refresh_token": "relinked"}

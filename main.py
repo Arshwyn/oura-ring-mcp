@@ -596,7 +596,9 @@ async def _complete_link(request: Request) -> JSONResponse:
                     status_code=resp.status_code, headers=NO_STORE
                 )
             tokens = resp.json()
-            save_tokens(tokens)
+            # A refresh in flight must not save over the new link.
+            async with REFRESH_LOCK:
+                save_tokens(tokens)
             return JSONResponse({"message": "Login Successful!"}, headers=NO_STORE)
         except Exception as e:
             # Type only: exception text can echo provider or request data.
