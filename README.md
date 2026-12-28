@@ -92,7 +92,7 @@ names every required variable that is missing or empty.
 | `MCP_CLIENT_SECRET` | yes | Client secret you enter in Claude. Generate with `openssl rand -hex 32`. |
 | `MCP_REDIRECT_URI` | no | A connector OAuth callback. The allowed set is the union of this and `MCP_REDIRECT_URIS`; the default `https://claude.ai/api/mcp/auth_callback` applies only when neither is set. |
 | `MCP_REDIRECT_URIS` | no | Comma-separated extra connector callbacks, for example `https://client.example.com/callback`. Entries are trimmed, empty entries ignored, matched exactly (no wildcards or prefixes). `https` only, except `http` for `localhost` and `127.0.0.1`; no fragment or userinfo. An invalid entry stops startup. |
-| `CLIENT_IP_HEADER` | no | Request header in which your reverse proxy or tunnel puts the client address (Cloudflare: `CF-Connecting-IP`). Turns on [per-client limits](#per-client-limits). Default unset. |
+| `CLIENT_IP_HEADER` | no | Request header in which your reverse proxy or tunnel puts the client address (your proxy's client address header). Turns on [per-client limits](#per-client-limits). Default unset. |
 | `SUPABASE_URL` | yes | Supabase project URL. |
 | `SUPABASE_KEY` | yes | Supabase secret key (`sb_secret_...`) or the legacy `service_role` key. Server-side only; never the anon or publishable key. Rotate it if exposed. |
 | `PORT` | no | Host port for `docker compose` only. Default `8000`. |
