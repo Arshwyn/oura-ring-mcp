@@ -22,7 +22,8 @@ from supabase import create_client, Client, ClientOptions
 from datetime import datetime, timezone
 from connector_tokens import ConnectorTokenStore
 from auth_link import (
-    COOKIE_NAME, STATE_TTL_SECONDS, WRONG_SECRET_DELAY_SECONDS, AttemptGate, LinkStateStore, secret_matches,
+    COOKIE_NAME, STATE_TTL_SECONDS, WRONG_SECRET_DELAY_SECONDS, AttemptGate, FailureLimiter, LinkStateStore,
+    client_network, secret_matches,
 )
 from redirect_uris import parse_mcp_redirect_uris
 from oauth_token import NO_STORE_HEADERS, client_authenticated, handle_refresh_grant, token_response
@@ -87,10 +88,15 @@ MCP_REDIRECT_URIS_ALLOWED = parse_mcp_redirect_uris(
     os.getenv("MCP_REDIRECT_URI"), os.getenv("MCP_REDIRECT_URIS")
 )
 
+# Optional: the request header in which a trusted reverse proxy puts the client
+# address. Per-client limits apply only to requests that carry it.
+CLIENT_IP_HEADER = os.getenv("CLIENT_IP_HEADER", "").strip()
+
 AUTH_CODE_TTL_SECONDS = 5 * 60
 # Bounds what unfinished sign-ins can hold in memory. Real use has a handful
 # pending; the oldest is dropped first so a flood cannot block new sign-ins.
 MAX_PENDING_AUTH_CODES = 1000
+MAX_PENDING_AUTH_CODES_PER_CLIENT = 20
 # RFC 7636 verifiers and challenges are at most 128 characters.
 MAX_CODE_CHALLENGE_LENGTH = 128
 
@@ -381,6 +387,16 @@ async def get_enhanced_tags(start_date: str, end_date: str) -> str:
 
 LINK_STATES = LinkStateStore()
 WRONG_SECRET_GATE = AttemptGate()
+# Shared by the login form and the token endpoint: both check the same secret.
+FAILED_ATTEMPTS = FailureLimiter()
+
+def client_key(request: Request):
+    """What to limit this request under, or None to apply no per-client limit."""
+    values = request.headers.getlist(CLIENT_IP_HEADER) if CLIENT_IP_HEADER else []
+    if not values:
+        return None
+    # The last entry is the one added by the nearest proxy.
+    return client_network(values[-1].split(",")[-1])
 
 LOGIN_FORM = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Link Oura</title></head>
@@ -427,14 +443,20 @@ async def login(request: Request):
         return HTMLResponse("Invalid request.", status_code=400, headers=NO_STORE)
     if form is None:
         return HTMLResponse("Request too large.", status_code=413, headers=NO_STORE)
-    # No await between this check and hold(), so the bound cannot be overrun.
-    if WRONG_SECRET_GATE.full():
+    # No await from these checks to record() and hold(), so neither bound can be overrun.
+    key = client_key(request)
+    wait = FAILED_ATTEMPTS.retry_after(key) if key else 0
+    if not wait and WRONG_SECRET_GATE.full():
+        wait = 1
+    if wait:
         return HTMLResponse(
             "Too many attempts. Try again shortly.", status_code=429,
-            headers={**NO_STORE, "Retry-After": "1"},
+            headers={**NO_STORE, "Retry-After": str(wait)},
         )
     supplied = form.get("secret")
     if not isinstance(supplied, str) or not secret_matches(supplied, MCP_CLIENT_SECRET):
+        if key and supplied:
+            FAILED_ATTEMPTS.record(key)
         with WRONG_SECRET_GATE.hold():
             await asyncio.sleep(WRONG_SECRET_DELAY_SECONDS)
         return HTMLResponse("Invalid secret.", status_code=403, headers=NO_STORE)
@@ -527,11 +549,17 @@ async def register_client(request: Request):
         status_code=400,
     )
 
-def purge_auth_codes():
-    """Drop expired codes, then the oldest until there is room for one more."""
+def purge_auth_codes(key=None):
+    """Drop expired codes, then the oldest until there is room for one more,
+    first within the requesting client's own codes.
+    """
     now = time.time()
     for code in [c for c, entry in AUTH_CODES.items() if entry["expires_at"] < now]:
         del AUTH_CODES[code]
+    if key:
+        own = [c for c, entry in AUTH_CODES.items() if entry["client"] == key]
+        for code in own[:max(0, len(own) - MAX_PENDING_AUTH_CODES_PER_CLIENT + 1)]:
+            del AUTH_CODES[code]
     while len(AUTH_CODES) >= MAX_PENDING_AUTH_CODES:
         del AUTH_CODES[next(iter(AUTH_CODES))]
 
@@ -571,12 +599,14 @@ async def oauth_authorize(request: Request):
             status_code=400,
         )
 
-    purge_auth_codes()
+    key = client_key(request)
+    purge_auth_codes(key)
     code = secrets.token_hex(32)
     AUTH_CODES[code] = {
         "redirect_uri": redirect_uri,
         "code_challenge": code_challenge,
         "expires_at": time.time() + AUTH_CODE_TTL_SECONDS,
+        "client": key,
     }
 
     redirect_params = {"code": code}
@@ -625,6 +655,21 @@ async def oauth_token(request: Request):
 
     def respond(body, status_code=200):
         return JSONResponse(body, status_code=status_code, headers=NO_STORE_HEADERS)
+
+    # A blocked client is refused before its secret is looked at. Only wrong
+    # secrets are counted and delayed. No await between the check and record().
+    key = client_key(request)
+    wait = FAILED_ATTEMPTS.retry_after(key) if key else 0
+    if wait:
+        print("/oauth/token rejected: too many failed attempts")
+        return JSONResponse(
+            {"error": "temporarily_unavailable"}, status_code=429,
+            headers={**NO_STORE_HEADERS, "Retry-After": str(wait)},
+        )
+    if client_secret and not client_authenticated(client_id, client_secret, MCP_CLIENT_ID, MCP_CLIENT_SECRET):
+        if key:
+            FAILED_ATTEMPTS.record(key)
+        await asyncio.sleep(WRONG_SECRET_DELAY_SECONDS)
 
     if grant_type == "refresh_token":
         # Store writes do network I/O; keep them off the event loop.

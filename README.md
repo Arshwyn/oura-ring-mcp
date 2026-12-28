@@ -88,11 +88,20 @@ names every required variable that is missing or empty.
 | `MCP_CLIENT_SECRET` | yes | Client secret you enter in Claude. Generate with `openssl rand -hex 32`. |
 | `MCP_REDIRECT_URI` | no | A connector OAuth callback. The allowed set is the union of this and `MCP_REDIRECT_URIS`; the default `https://claude.ai/api/mcp/auth_callback` applies only when neither is set. |
 | `MCP_REDIRECT_URIS` | no | Comma-separated extra connector callbacks, for example `https://client.example.com/callback`. Entries are trimmed, empty entries ignored, matched exactly (no wildcards or prefixes). `https` only, except `http` for `localhost` and `127.0.0.1`; no fragment or userinfo. An invalid entry stops startup. |
+| `CLIENT_IP_HEADER` | no | Request header in which your reverse proxy or tunnel puts the client address (Cloudflare: `CF-Connecting-IP`). Turns on [per-client limits](#per-client-limits). Default unset. |
 | `SUPABASE_URL` | yes | Supabase project URL. |
 | `SUPABASE_KEY` | yes | Supabase secret key (`sb_secret_...`) or the legacy `service_role` key. Server-side only; never the anon or publishable key. Rotate it if exposed. |
 | `PORT` | no | Host port for `docker compose` only. Default `8000`. |
 | `BIND_ADDR` | no | Host interface the `docker compose` port is published on. Default unset: all interfaces (IPv4 and IPv6), same as before. Compose only; does not change the address the app listens on inside the container. |
 | `IMAGE_TAG` | no | Local image tag for `docker compose` only. Default `latest`. |
+
+`.env.example` entry for the per-client limits:
+
+```sh
+# Header your reverse proxy sets to the client address, e.g. CF-Connecting-IP.
+# Leave empty to run without per-client limits.
+CLIENT_IP_HEADER=
+```
 
 ## Run locally
 
@@ -261,7 +270,7 @@ including recovery after a failed token read.
   `MCP_CLIENT_SECRET` matches (constant-time comparison, short delay on a wrong
   value, the form body is never logged; bodies over 8 KiB get 413). At most five
   wrong attempts can be waiting out that delay at once; while they are, further
-  attempts get 429 without the secret being checked. There is no lockout. It then issues a random, single-use
+  attempts get 429 without the secret being checked. It then issues a random, single-use
   `state` valid for about 10 minutes and binds it to the browser with an
   HttpOnly, Secure, SameSite=Lax cookie. `/auth/callback` accepts the response
   only when the cookie and the `state` parameter match an unexpired, unused
@@ -273,6 +282,25 @@ including recovery after a failed token read.
   secret ensures only the owner can start a link that replaces the stored Oura
   tokens. Pending states are in memory, so a restart during linking just means
   starting again. Serve the server over HTTPS (the cookie is Secure).
+- A wrong secret at `/oauth/token` is answered after a short delay; a correct
+  one is not delayed.
+
+### Per-client limits
+
+With `CLIENT_IP_HEADER` set, requests carrying that header are limited by the
+address in it (the last entry if there are several; IPv6 by /64):
+
+- After 3 wrong secrets within 60 seconds, counted across `/oauth/token` and
+  `/auth/login`, that client alone gets 429 with `Retry-After` on both until the
+  window passes. Successful requests are never counted.
+- A client keeps at most 20 authorization codes pending; a further one drops
+  only its own oldest.
+
+Without the setting, or for a request without the header, neither limit applies.
+Set it only to a header your proxy overwrites: anyone who can reach the server
+directly can put any address in it. Clients behind one shared address also share
+one limit, so abuse from that address can briefly block the others there.
+
 - Every `/auth` response, errors and redirects included, carries `no-store`,
   anti-framing, `nosniff` and `no-referrer` headers.
 - Clients that share one client ID and secret cannot be revoked independently.
