@@ -99,14 +99,6 @@ names every required variable that is missing or empty.
 | `BIND_ADDR` | no | Host interface the `docker compose` port is published on. Default unset: all interfaces (IPv4 and IPv6), same as before. Compose only; does not change the address the app listens on inside the container. |
 | `IMAGE_TAG` | no | Local image tag for `docker compose` only. Default `latest`. |
 
-`.env.example` entry for the per-client limits:
-
-```sh
-# Header your reverse proxy sets to the client address, e.g. CF-Connecting-IP.
-# Leave empty to run without per-client limits.
-CLIENT_IP_HEADER=
-```
-
 ## Run locally
 
 ```sh
