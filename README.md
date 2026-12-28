@@ -162,10 +162,13 @@ deliberate choice. The exact-match list keeps open-redirect risk closed: a
 
 ## Connector tokens and persistence
 
-The MCP endpoint (`POST /`) is stateless: it issues no `Mcp-Session-Id` and needs
-none (one sent by a client is ignored), and `GET` and `DELETE` on `/` are not
-served. Every request is still checked for a valid bearer token. After an update
-that changes the tools, a client may need to refresh its tool list.
+The MCP endpoint (`POST /`) is stateless: it issues no `Mcp-Session-Id` and
+needs none (one sent by a client is ignored), and `GET`, `HEAD` and `DELETE` on
+`/` are not served. Every request is still checked for a valid bearer token:
+without one, all of these methods return 401 with the `resource_metadata`
+challenge (so an uptime check or smoke test can expect 401 on `GET /`), and an
+authenticated `GET` or `HEAD` returns 405. After an update that changes the
+tools, a client may need to refresh its tool list.
 
 The token endpoint (`POST /oauth/token`) supports the `authorization_code` and
 `refresh_token` grants, both advertised in the discovery metadata. A code

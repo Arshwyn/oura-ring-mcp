@@ -8,11 +8,13 @@ import hashlib
 import base64
 import hmac
 from starlette.requests import Request
-from starlette.responses import RedirectResponse, JSONResponse, HTMLResponse
+from starlette.responses import RedirectResponse, JSONResponse, HTMLResponse, Response
 from starlette.routing import Route
 from urllib.parse import urlencode
 from fastmcp import FastMCP
 from fastmcp.server.auth import TokenVerifier, AccessToken
+from fastmcp.server.auth.middleware import RequireAuthMiddleware
+from mcp.server.auth.routes import build_resource_metadata_url
 from starlette.middleware.cors import CORSMiddleware
 from supabase import create_client, Client
 from datetime import datetime, timezone
@@ -245,7 +247,18 @@ class BearerTokenVerifier(TokenVerifier):
         # Served here (not via custom_route) so the 401 challenge advertises
         # the metadata URL: FastMCP only does so for routes the auth provider
         # itself contributes.
-        return [Route("/.well-known/oauth-protected-resource", resource_metadata, methods=["GET"])]
+        routes = [Route("/.well-known/oauth-protected-resource", resource_metadata, methods=["GET"])]
+        if mcp_path:
+            # The stateless transport does not route GET or HEAD, which would
+            # answer 405 without authenticating. Uptime checks and OAuth
+            # discovery expect the 401 challenge there.
+            challenge = RequireAuthMiddleware(
+                Response(status_code=405, headers={"Allow": "POST"}),
+                self.required_scopes,
+                build_resource_metadata_url(self._get_resource_url(mcp_path)),
+            )
+            routes.append(Route(mcp_path, challenge, methods=["GET"]))
+        return routes
 
 
 mcp = FastMCP("oura-cloud", auth=BearerTokenVerifier(base_url=BASE_URL))
@@ -541,7 +554,7 @@ async def oauth_token(request: Request):
     return respond(token_response(issued))
 
 # Kept off the bare origin ("/") on purpose -- that path is now the MCP
-# Streamable HTTP endpoint itself (POST, bearer-token gated).
+# Streamable HTTP endpoint itself (POST; GET and HEAD only challenge).
 # Point any uptime monitor at /healthz for liveness.
 @mcp.custom_route("/healthz", methods=["GET"])
 async def health_check(request: Request):
