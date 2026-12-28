@@ -57,20 +57,16 @@ class LinkStateStore:
         return state
 
     def consume(self, query_state, cookie_state):
-        """True only when both values match a stored, unexpired, unused state."""
+        """True only when both values match a stored, unexpired, unused state.
+
+        A pending state that is presented is used up whatever the cookie says.
+        """
         self._purge()
-        if not query_state or not cookie_state:
+        if not query_state or self._pending.pop(query_state, None) is None:
             return False
-        if not hmac.compare_digest(query_state.encode(), cookie_state.encode()):
+        if not cookie_state:
             return False
-        found = None
-        for key in self._pending:
-            if hmac.compare_digest(key.encode(), query_state.encode()):
-                found = key
-        if found is None:
-            return False
-        del self._pending[found]
-        return True
+        return hmac.compare_digest(query_state.encode(), cookie_state.encode())
 
 
 def secret_matches(supplied, expected):

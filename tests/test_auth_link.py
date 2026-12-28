@@ -31,11 +31,17 @@ def test_missing_and_mismatch_rejected():
     store = LinkStateStore()
     s = store.issue()
     assert store.consume(None, s) is False
-    assert store.consume(s, None) is False
     assert store.consume("", "") is False
-    assert store.consume(s, "other") is False
     assert store.consume("unknown", "unknown") is False
     assert store.consume(s, s) is True
+
+
+@pytest.mark.parametrize("cookie", [None, "", "other"])
+def test_presented_state_is_used_up_by_a_bad_cookie(cookie):
+    store = LinkStateStore()
+    s = store.issue()
+    assert store.consume(s, cookie) is False
+    assert store.consume(s, s) is False
 
 
 def test_expired_rejected():
