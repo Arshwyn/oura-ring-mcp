@@ -175,7 +175,7 @@ def summarize_token_error(resp):
     error = body.get("error")
     if not isinstance(error, str):
         return "no error fields in body"
-    return f"error={error if error in OAUTH_ERROR_CODES else '<unrecognized>'}"
+    return f"error={(error if error in OAUTH_ERROR_CODES else '<unrecognized>')!r}"
 
 async def refresh_access_token(refresh_token):
     async with httpx.AsyncClient() as client:

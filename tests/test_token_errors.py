@@ -11,8 +11,8 @@ class Resp:
 
 
 @pytest.mark.parametrize("body,summary", [
-    ({"error": "invalid_grant", "error_description": "provider detail"}, "error=invalid_grant"),
-    ({"error": "something provider specific"}, "error=<unrecognized>"),
+    ({"error": "invalid_grant", "error_description": "provider detail"}, "error='invalid_grant'"),
+    ({"error": "something provider specific"}, "error='<unrecognized>'"),
     ({"error_description": "provider detail"}, "no error fields in body"),
     ({"error": 7}, "no error fields in body"),
 ])
